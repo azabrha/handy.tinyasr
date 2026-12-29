@@ -139,11 +139,13 @@
   const beamLabel = b => b === "1" ? "Fastest (beam 1)" : b === "4" ? "Default (beam 4)"
     : +b > 4 ? "Slowest (beam " + b + ")" : "Faster (beam " + b + ")";
 
-  function showSettings(on) {
-    $("settings").hidden = !on;
-    $("main").hidden = on;
+  // Not named showSettings: a top-level function is also window.showSettings, and the line
+  // below would replace it with a function that calls itself.
+  function setView(settings) {
+    $("settings").hidden = !settings;
+    $("main").hidden = settings;
   }
-  window.showSettings = () => showSettings(true);
+  window.showSettings = () => setView(true);
 
   function options(select, values, labels, current) {
     const list = values.includes(current) ? values : [current, ...values];
@@ -206,8 +208,8 @@
   };
   $("paste").onclick = () => send("paste");
   $("close").onclick = () => send("close");
-  $("gear").onclick = () => showSettings(true);
-  $("back").onclick = () => showSettings(false);
+  $("gear").onclick = () => setView(true);
+  $("back").onclick = () => setView(false);
   $("recordHotkey").onclick = () => send("record-hotkey");
   // Drag the panel by its header (not by its buttons).
   $("drag").addEventListener("mousedown", e => {
