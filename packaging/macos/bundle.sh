@@ -60,7 +60,9 @@ else
   echo "== sign ad-hoc (MACOS_CERT_P12 is empty)"
 fi
 "${sign[@]}" "$app"
-rcodesign verify "$app/Contents/MacOS/tinydict"
+# Not `rcodesign verify`: it says itself that it is buggy, and it fails on ad-hoc signatures.
+# This fails if the program has no signature at all.
+rcodesign print-signature-info "$app/Contents/MacOS/tinydict" | head -n 40
 
 echo "== zip"
 # -y keeps links, -X drops extra file times; the unix modes (the exec bit) stay.
