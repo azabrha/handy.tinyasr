@@ -106,16 +106,17 @@ impl Mic {
 pub struct Panel;
 
 impl Panel {
-    pub fn new() -> Result<Panel, String> {
+    pub fn new(_html: &str) -> Result<Panel, String> {
         Ok(Panel)
     }
     pub fn show(&self) {}
     pub fn hide(&self) {}
-    pub fn set_status(&self, _text: &str) {}
-    pub fn set_text(&self, _text: &str) {}
-    pub fn clicks(&self) -> Vec<super::PanelClick> {
+    pub fn render(&self, _state_json: &str) {}
+    pub fn show_settings(&self) {}
+    pub fn commands(&self) -> Vec<String> {
         Vec::new()
     }
+    pub fn track_focus(&self) {}
 }
 
 pub fn record_hotkey() -> Result<(), String> {

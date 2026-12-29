@@ -5,7 +5,10 @@
 //! - `Mic::start() -> Result<Mic, String>`, `Mic::stop(self) -> Vec<f32>`,
 //!   `Mic::snapshot(&self) -> Vec<f32>` (audio so far), `Mic::since(&self, start)` and
 //!   `Mic::len(&self)`: 16 kHz mono.
-//! - `Panel`: the small window with the status, the text and the Stop, Copy, Close buttons.
+//! - `Panel`: the small window (an HTML page, `panel.html`) with the status, the text, the
+//!   buttons and the settings. `Panel::new(html)`, `show`, `hide`, `render(json)`,
+//!   `show_settings`, `commands() -> Vec<String>` (see `tinydict_core::ui::Command`) and
+//!   `track_focus`.
 //! - `record_hotkey()` and `recorded_hotkey()`: record the next key combination.
 //! - `paste(text: &str) -> Result<(), String>`: clipboard, Cmd/Ctrl+V, then the old text back.
 //! - `models_dir() -> PathBuf`, `config_file() -> PathBuf`.
@@ -24,14 +27,6 @@ pub use windows::*;
 mod windows_ui;
 #[cfg(windows)]
 pub use windows_ui::*;
-
-/// A click on a panel button.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PanelClick {
-    Stop,
-    Copy,
-    Close,
-}
 
 #[cfg(not(any(target_os = "macos", windows)))]
 compile_error!("tinydict runs only on macOS and Windows");

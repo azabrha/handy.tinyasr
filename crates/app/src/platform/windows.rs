@@ -31,6 +31,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, SetTimer, TranslateMessage, WM_TIMER,
     WaitMessage,
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
 
 pub fn run_loop(mut tick: impl FnMut() -> bool + 'static) -> ! {
     unsafe {
@@ -212,6 +213,12 @@ pub fn paste(text: &str) -> Result<(), String> {
             break;
         }
         thread::sleep(Duration::from_millis(10));
+    }
+    // A click on the panel can take the focus; give it back to the app the user works in.
+    let target = super::windows_ui::TARGET.load(Ordering::Relaxed);
+    if !target.is_null() && unsafe { GetForegroundWindow() } != target {
+        unsafe { SetForegroundWindow(target) };
+        thread::sleep(Duration::from_millis(100));
     }
     let key = |vk, flags| {
         let mut input = INPUT {

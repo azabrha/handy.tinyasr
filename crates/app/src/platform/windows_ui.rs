@@ -1,47 +1,46 @@
-//! The windows UI: the small dictation panel and the "record a hotkey" keyboard hook.
+//! The windows UI: the dictation panel (an HTML page in WebView2) and the "record a hotkey"
+//! keyboard hook.
 //!
-//! The panel never takes the focus (WS_EX_NOACTIVATE), so the text is pasted into the app
-//! the user works in, and its buttons still work with a click.
+//! The panel is a small top-most window that does not take the focus when it appears. A click
+//! into the page can activate it, so `track_focus` remembers the app the user works in and
+//! `paste` gives that app the focus back before Ctrl+V.
 
+use std::cell::RefCell;
 use std::ffi::c_void;
+use std::num::NonZeroIsize;
+use std::path::PathBuf;
 use std::ptr::null_mut;
+use std::rc::Rc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::{
-    CreateFontW, GetSysColor, GetSysColorBrush, HBRUSH, HDC, HFONT, SetBkColor,
+use windows_sys::Win32::Graphics::Dwm::{
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    GetAsyncKeyState, ReleaseCapture, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, CreateWindowExW, DefWindowProcW, HC_ACTION, IDC_ARROW, KBDLLHOOKSTRUCT,
-    LoadCursorW, RegisterClassW, SPI_GETWORKAREA, SW_HIDE, SW_SHOWNOACTIVATE, SendMessageW,
-    SetWindowTextW, SetWindowsHookExW, ShowWindow, SystemParametersInfoW, UnhookWindowsHookEx,
-    WH_KEYBOARD_LL, WM_CLOSE, WM_COMMAND, WM_CTLCOLORSTATIC, WM_KEYDOWN, WM_SETFONT, WM_SYSKEYDOWN,
-    WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_NOACTIVATE, WS_EX_RTLREADING,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_SYSMENU, WS_VISIBLE, WS_VSCROLL,
+    CallNextHookEx, CreateWindowExW, DefWindowProcW, GetForegroundWindow, HC_ACTION, HTCAPTION,
+    IDC_ARROW, KBDLLHOOKSTRUCT, LoadCursorW, RegisterClassW, SPI_GETWORKAREA, SW_HIDE,
+    SW_SHOWNOACTIVATE, SendMessageW, SetWindowsHookExW, ShowWindow, SystemParametersInfoW,
+    UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_NCLBUTTONDOWN, WM_SYSKEYDOWN, WNDCLASSW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
-
-use super::PanelClick;
-
-// Edit and button styles (winuser.h), as plain numbers so their types fit the style mask.
-const ES_RIGHT: u32 = 0x0002;
-const ES_MULTILINE: u32 = 0x0004;
-const ES_READONLY: u32 = 0x0800;
-const BS_PUSHBUTTON: u32 = 0x0000;
-const COLOR_WINDOW: i32 = 5;
-
-const ID_STOP: usize = 1;
-const ID_COPY: usize = 2;
-const ID_CLOSE: usize = 3;
+use wry::raw_window_handle::{
+    HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle,
+};
+use wry::{WebContext, WebView, WebViewBuilder};
 
 /// Panel size at 96 DPI; `scale` makes it bigger on high DPI screens.
-const WIDTH: i32 = 480;
-const HEIGHT: i32 = 240;
+const WIDTH: i32 = 440;
+const HEIGHT: i32 = 300;
+
+/// The app the user works in: the last foreground window that is not the panel.
+pub(crate) static TARGET: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 
 /// Pixels at 96 DPI to pixels at the system DPI (the process is DPI aware, see `run_loop`).
 fn scale(px: i32) -> i32 {
@@ -49,131 +48,67 @@ fn scale(px: i32) -> i32 {
     px * dpi / 96
 }
 
-/// Segoe UI (it has Persian letters) at `points`; 5 is CLEARTYPE_QUALITY.
-fn font(points: i32) -> HFONT {
-    let face = wide("Segoe UI");
-    let height = -scale(points * 96 / 72);
-    unsafe { CreateFontW(height, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr()) }
-}
-
-/// Button clicks, written by the window procedure and read by `Panel::clicks`.
-static CLICKS: Mutex<Vec<PanelClick>> = Mutex::new(Vec::new());
-
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
+/// Lets wry use our own window as the parent of the webview.
+struct Parent(HWND);
+
+impl HasWindowHandle for Parent {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        let hwnd = NonZeroIsize::new(self.0 as isize).ok_or(HandleError::Unavailable)?;
+        let raw = RawWindowHandle::Win32(Win32WindowHandle::new(hwnd));
+        // The window lives as long as the Panel that owns this handle.
+        Ok(unsafe { WindowHandle::borrow_raw(raw) })
+    }
+}
+
 pub struct Panel {
     window: HWND,
-    status: HWND,
-    /// Two text boxes: right-to-left for Persian, left-to-right for English. One is shown.
-    text_rtl: HWND,
-    text_ltr: HWND,
+    webview: WebView,
+    _context: WebContext,
+    /// Messages from the page, read by `commands`.
+    inbox: Rc<RefCell<Vec<String>>>,
 }
 
 impl Panel {
-    pub fn new() -> Result<Panel, String> {
-        unsafe {
-            let instance = GetModuleHandleW(null_mut());
-            let class = wide("tinydict-panel");
-            let wc = WNDCLASSW {
-                lpfnWndProc: Some(panel_proc),
-                hInstance: instance,
-                hCursor: LoadCursorW(null_mut(), IDC_ARROW),
-                hbrBackground: (COLOR_WINDOW + 1) as usize as HBRUSH,
-                lpszClassName: class.as_ptr(),
-                ..std::mem::zeroed()
-            };
-            if RegisterClassW(&wc) == 0 {
-                return Err(format!(
-                    "cannot register the panel window class: {}",
-                    std::io::Error::last_os_error()
-                ));
-            }
-            // Bottom right of the work area (the screen without the taskbar).
-            let mut area: RECT = std::mem::zeroed();
-            SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut area).cast(), 0);
-            let (width, height) = (scale(WIDTH), scale(HEIGHT));
-            let (x, y) = (
-                area.right - width - scale(24),
-                area.bottom - height - scale(24),
-            );
-            let title = wide("tinydict");
-            let window = CreateWindowExW(
-                WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
-                class.as_ptr(),
-                title.as_ptr(),
-                WS_POPUP | WS_CAPTION | WS_SYSMENU,
-                x,
-                y,
-                width,
-                height,
-                null_mut(),
-                null_mut(),
-                instance,
-                null_mut(),
-            );
-            if window.is_null() {
-                return Err(format!(
-                    "cannot create the panel window: {}",
-                    std::io::Error::last_os_error()
-                ));
-            }
-            let child =
-                |class: &str, style: u32, ex: u32, id: usize, rect: (i32, i32, i32, i32)| {
-                    let class = wide(class);
-                    let empty = wide("");
-                    CreateWindowExW(
-                        ex,
-                        class.as_ptr(),
-                        empty.as_ptr(),
-                        WS_CHILD | style,
-                        scale(rect.0),
-                        scale(rect.1),
-                        scale(rect.2),
-                        scale(rect.3),
-                        window,
-                        id as *mut c_void,
-                        instance,
-                        null_mut(),
-                    )
-                };
-            let w = WIDTH - 36;
-            let status = child("STATIC", WS_VISIBLE, 0, 0, (12, 8, w, 20));
-            let text_style = WS_BORDER | WS_VSCROLL | ES_MULTILINE | ES_READONLY;
-            let text_rtl = child(
-                "EDIT",
-                text_style | ES_RIGHT,
-                WS_EX_RTLREADING,
-                0,
-                (12, 32, w, 120),
-            );
-            let text_ltr = child("EDIT", text_style | WS_VISIBLE, 0, 0, (12, 32, w, 120));
-            let buttons = [(ID_STOP, "Stop"), (ID_COPY, "Copy"), (ID_CLOSE, "Close")];
-            let ui_font = font(10);
-            for (i, (id, label)) in buttons.into_iter().enumerate() {
-                let button = child(
-                    "BUTTON",
-                    WS_VISIBLE | BS_PUSHBUTTON,
-                    0,
-                    id,
-                    (12 + i as i32 * 110, 162, 100, 30),
-                );
-                SetWindowTextW(button, wide(label).as_ptr());
-                SendMessageW(button, WM_SETFONT, ui_font as WPARAM, 0);
-            }
-            SendMessageW(status, WM_SETFONT, ui_font as WPARAM, 0);
-            let text_font = font(13);
-            for text in [text_rtl, text_ltr] {
-                SendMessageW(text, WM_SETFONT, text_font as WPARAM, 0);
-            }
-            Ok(Panel {
-                window,
-                status,
-                text_rtl,
-                text_ltr,
+    pub fn new(html: &str) -> Result<Panel, String> {
+        let window = unsafe { create_window()? };
+        // WebView2 keeps its cache here, not next to the program (that folder can be read-only).
+        let data = std::env::var_os("LOCALAPPDATA")
+            .map(|dir| PathBuf::from(dir).join("tinydict").join("webview"));
+        let mut context = WebContext::new(data);
+        let inbox = Rc::new(RefCell::new(Vec::new()));
+        let sink = inbox.clone();
+        let webview = WebViewBuilder::new_with_web_context(&mut context)
+            .with_html(html)
+            .with_focused(false)
+            .with_ipc_handler(move |request| {
+                let message = request.body();
+                if message == "drag" {
+                    // Must start while the mouse button is still down, so not in the next tick.
+                    unsafe {
+                        ReleaseCapture();
+                        SendMessageW(window, WM_NCLBUTTONDOWN, HTCAPTION as WPARAM, 0);
+                    }
+                } else {
+                    sink.borrow_mut().push(message.clone());
+                }
             })
-        }
+            .build(&Parent(window))
+            .map_err(|e| {
+                format!(
+                    "cannot start the panel (WebView2): {e}. Install the WebView2 Runtime from \
+                     https://developer.microsoft.com/microsoft-edge/webview2/"
+                )
+            })?;
+        Ok(Panel {
+            window,
+            webview,
+            _context: context,
+            inbox,
+        })
     }
 
     pub fn show(&self) {
@@ -184,60 +119,89 @@ impl Panel {
         unsafe { ShowWindow(self.window, SW_HIDE) };
     }
 
-    pub fn set_status(&self, text: &str) {
-        unsafe { SetWindowTextW(self.status, wide(text).as_ptr()) };
+    /// Sends the state (a JSON object from `tinydict_core::ui::State`) to the page.
+    pub fn render(&self, state_json: &str) {
+        let _ = self
+            .webview
+            .evaluate_script(&format!("window.render&&render({state_json})"));
     }
 
-    pub fn set_text(&self, text: &str) {
-        let persian = text.chars().any(|c| ('\u{0600}'..='\u{06FF}').contains(&c));
-        let (shown, hidden) = if persian {
-            (self.text_rtl, self.text_ltr)
-        } else {
-            (self.text_ltr, self.text_rtl)
-        };
-        // The edit control needs Windows line ends.
-        let text = text.replace('\n', "\r\n");
-        unsafe {
-            SetWindowTextW(shown, wide(&text).as_ptr());
-            ShowWindow(shown, SW_SHOWNOACTIVATE);
-            ShowWindow(hidden, SW_HIDE);
+    pub fn show_settings(&self) {
+        let _ = self
+            .webview
+            .evaluate_script("window.showSettings&&showSettings()");
+        self.show();
+    }
+
+    /// The messages from the page since the last call.
+    pub fn commands(&self) -> Vec<String> {
+        std::mem::take(&mut *self.inbox.borrow_mut())
+    }
+
+    /// Remembers the foreground window when it is not the panel; call it often.
+    pub fn track_focus(&self) {
+        let window = unsafe { GetForegroundWindow() };
+        if !window.is_null() && window != self.window {
+            TARGET.store(window, Ordering::Relaxed);
         }
-    }
-
-    /// The button clicks since the last call.
-    pub fn clicks(&self) -> Vec<PanelClick> {
-        std::mem::take(&mut *CLICKS.lock().unwrap_or_else(|e| e.into_inner()))
     }
 }
 
-unsafe extern "system" fn panel_proc(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    let click = match msg {
-        WM_COMMAND => match wparam & 0xFFFF {
-            ID_STOP => Some(PanelClick::Stop),
-            ID_COPY => Some(PanelClick::Copy),
-            ID_CLOSE => Some(PanelClick::Close),
-            _ => None,
-        },
-        // The title bar X hides the panel; the window lives as long as the app.
-        WM_CLOSE => Some(PanelClick::Close),
-        // The status line and the read-only text boxes: white, like the panel.
-        WM_CTLCOLORSTATIC => unsafe {
-            SetBkColor(wparam as HDC, GetSysColor(COLOR_WINDOW));
-            return GetSysColorBrush(COLOR_WINDOW) as LRESULT;
-        },
-        _ => None,
-    };
-    match click {
-        Some(click) => {
-            CLICKS.lock().unwrap_or_else(|e| e.into_inner()).push(click);
-            0
+unsafe fn create_window() -> Result<HWND, String> {
+    unsafe {
+        let instance = GetModuleHandleW(null_mut());
+        let class = wide("tinydict-panel");
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(DefWindowProcW),
+            hInstance: instance,
+            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+            lpszClassName: class.as_ptr(),
+            ..std::mem::zeroed()
+        };
+        if RegisterClassW(&wc) == 0 {
+            return Err(format!(
+                "cannot register the panel window class: {}",
+                std::io::Error::last_os_error()
+            ));
         }
-        None => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        // Bottom right of the work area (the screen without the taskbar).
+        let mut area: RECT = std::mem::zeroed();
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut area).cast(), 0);
+        let (width, height) = (scale(WIDTH), scale(HEIGHT));
+        let (x, y) = (
+            area.right - width - scale(20),
+            area.bottom - height - scale(20),
+        );
+        let title = wide("tinydict");
+        let window = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+            class.as_ptr(),
+            title.as_ptr(),
+            WS_POPUP,
+            x,
+            y,
+            width,
+            height,
+            null_mut(),
+            null_mut(),
+            instance,
+            null_mut(),
+        );
+        if window.is_null() {
+            return Err(format!(
+                "cannot create the panel window: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        // Rounded corners on Windows 11; Windows 10 ignores it.
+        let round = DWMWCP_ROUND;
+        DwmSetWindowAttribute(
+            window,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&raw const round).cast(),
+            size_of_val(&round) as u32,
+        );
+        Ok(window)
     }
 }
 

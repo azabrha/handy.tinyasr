@@ -1,7 +1,9 @@
-//! The tray icon and its menu (shared by both platforms).
+//! The tray icon and its menu (shared by both platforms). Every setting sits in the
+//! "Settings" submenu; a settings item's id is its panel command (`set:key=value`), so the
+//! panel and the menu go through the same code.
 
-use tinydict_core::engine::{Lang, LangChoice};
-use tinydict_core::settings::{AUTO_STOP_CHOICES, AfterStop, HOTKEY_PRESETS, Settings};
+use tinydict_core::settings::{AUTO_STOP_CHOICES, HOTKEY_PRESETS, Settings};
+use tinydict_core::ui::Command;
 use tray_icon::menu::{
     CheckMenuItem, IsMenuItem, Menu, MenuId, MenuItem, PredefinedMenuItem, Submenu,
 };
@@ -9,83 +11,128 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 /// What a menu click asks for.
 pub enum Click {
-    Lang(LangChoice),
-    Hotkey(String),
-    RecordHotkey,
-    AutoStop(u32),
-    AfterStop(AfterStop),
-    Autostart,
+    /// The same commands the panel sends (settings and "record a hotkey").
+    Command(Command),
+    ShowPanel,
+    OpenSettings,
+    ToggleAutostart,
+    /// Show or hide one optional panel button ("record", "copy", "paste", "settings").
+    ToggleButton(String),
     Recent(usize),
     Quit,
 }
 
-const LANGS: [(&str, &str, LangChoice); 3] = [
-    ("lang-auto", "Auto (fa/en)", LangChoice::Auto),
-    ("lang-fa", "Persian", LangChoice::Fixed(Lang::Fa)),
-    ("lang-en", "English", LangChoice::Fixed(Lang::En)),
-];
-
-const AFTER_STOP: [(&str, &str, AfterStop); 3] = [
-    ("after-paste", "Paste into the app", AfterStop::Paste),
-    ("after-copy", "Copy to clipboard", AfterStop::Copy),
-    ("after-show", "Only show", AfterStop::Show),
+const PANEL_BUTTONS: [(&str, &str); 4] = [
+    ("record", "Record / Stop"),
+    ("copy", "Copy"),
+    ("paste", "Paste"),
+    ("settings", "Settings"),
 ];
 
 pub struct Tray {
     icon: TrayIcon,
-    langs: Vec<CheckMenuItem>,
-    hotkeys: Vec<CheckMenuItem>,
+    /// Radio-like items: checked when the setting `key` has `value`.
+    choices: Vec<(CheckMenuItem, &'static str, String)>,
+    buttons: Vec<CheckMenuItem>,
     current_hotkey: MenuItem,
-    auto_stop: Vec<CheckMenuItem>,
-    after_stop: Vec<CheckMenuItem>,
     autostart: CheckMenuItem,
     recent: Submenu,
 }
 
 impl Tray {
     pub fn new(settings: &Settings) -> Result<Tray, String> {
-        let langs: Vec<CheckMenuItem> = LANGS.iter().map(|l| check(l.0, l.1)).collect();
-        let hotkeys: Vec<CheckMenuItem> = HOTKEY_PRESETS
-            .iter()
-            .enumerate()
-            .map(|(i, h)| check(&format!("hotkey-{i}"), h))
-            .collect();
+        let err = |e: tray_icon::menu::Error| e.to_string();
+        let mut choices = Vec::new();
+        // One submenu of choices for the setting `key`.
+        let mut group = |title: &str, key: &'static str, items: Vec<(String, String)>| {
+            let checks: Vec<CheckMenuItem> = items
+                .iter()
+                .map(|(value, text)| check(&format!("set:{key}={value}"), text))
+                .collect();
+            let menu = submenu(title, &checks);
+            for (item, (value, _)) in checks.into_iter().zip(items) {
+                choices.push((item, key, value));
+            }
+            menu
+        };
+        let pair = |v: &str, t: &str| (v.to_string(), t.to_string());
+        let lang_menu = group(
+            "Language",
+            "lang",
+            vec![
+                pair("auto", "Auto (fa/en)"),
+                pair("fa", "Persian"),
+                pair("en", "English"),
+            ],
+        )
+        .map_err(err)?;
+        let hotkey_menu = group(
+            "Hotkey",
+            "hotkey",
+            HOTKEY_PRESETS.iter().map(|h| pair(h, h)).collect(),
+        )
+        .map_err(err)?;
+        let auto_stop_menu = group(
+            "Auto stop on silence",
+            "auto_stop",
+            AUTO_STOP_CHOICES
+                .iter()
+                .map(|n| match n {
+                    0 => pair("0", "Off"),
+                    n => pair(&n.to_string(), &format!("{n} s")),
+                })
+                .collect(),
+        )
+        .map_err(err)?;
+        let after_stop_menu = group(
+            "After stop",
+            "after_stop",
+            vec![
+                pair("paste", "Paste into the app"),
+                pair("copy", "Copy to clipboard"),
+                pair("show", "Only show"),
+            ],
+        )
+        .map_err(err)?;
         let current_hotkey = MenuItem::new("", false, None);
-        let auto_stop: Vec<CheckMenuItem> = AUTO_STOP_CHOICES
-            .iter()
-            .map(|&n| match n {
-                0 => check("autostop-0", "Off"),
-                n => check(&format!("autostop-{n}"), &format!("{n} s")),
-            })
-            .collect();
-        let after_stop: Vec<CheckMenuItem> = AFTER_STOP.iter().map(|a| check(a.0, a.1)).collect();
-        let auto_stop_menu =
-            submenu("Auto stop on silence", &auto_stop).map_err(|e| e.to_string())?;
-        let after_stop_menu = submenu("After stop", &after_stop).map_err(|e| e.to_string())?;
-        let autostart = check("autostart", "Start at login");
-        let recent = Submenu::new("Recent", true);
-
-        let lang_menu = submenu("Language", &langs).map_err(|e| e.to_string())?;
-        let hotkey_menu = submenu("Hotkey", &hotkeys).map_err(|e| e.to_string())?;
         hotkey_menu
             .append_items(&[
                 &PredefinedMenuItem::separator(),
-                &MenuItem::with_id("hotkey-record", "Record a new hotkey...", true, None),
+                &MenuItem::with_id("record-hotkey", "Record a new hotkey...", true, None),
                 &current_hotkey,
             ])
-            .map_err(|e| e.to_string())?;
+            .map_err(err)?;
+        let buttons: Vec<CheckMenuItem> = PANEL_BUTTONS
+            .iter()
+            .map(|(name, text)| check(&format!("button:{name}"), text))
+            .collect();
+        let buttons_menu = submenu("Panel buttons", &buttons).map_err(err)?;
+        let autostart = check("autostart", "Start at login");
+        let settings_menu = Submenu::with_items(
+            "Settings",
+            true,
+            &[
+                &MenuItem::with_id("open-settings", "Open settings window", true, None),
+                &PredefinedMenuItem::separator(),
+                &lang_menu,
+                &hotkey_menu,
+                &auto_stop_menu,
+                &after_stop_menu,
+                &buttons_menu,
+                &autostart,
+            ],
+        )
+        .map_err(err)?;
+        let recent = Submenu::new("Recent", true);
         let menu = Menu::new();
         menu.append_items(&[
-            &lang_menu,
-            &hotkey_menu,
-            &auto_stop_menu,
-            &after_stop_menu,
-            &autostart,
+            &MenuItem::with_id("show", "Show panel", true, None),
+            &settings_menu,
             &recent,
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id("quit", "Quit", true, None),
         ])
-        .map_err(|e| e.to_string())?;
+        .map_err(err)?;
 
         let icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
@@ -95,11 +142,9 @@ impl Tray {
             .map_err(|e| e.to_string())?;
         let tray = Tray {
             icon,
-            langs,
-            hotkeys,
+            choices,
+            buttons,
             current_hotkey,
-            auto_stop,
-            after_stop,
             autostart,
             recent,
         };
@@ -110,17 +155,19 @@ impl Tray {
 
     /// Sets every check mark from `settings` (a click toggles the clicked item by itself).
     pub fn show(&self, settings: &Settings) {
-        for (item, (_, _, lang)) in self.langs.iter().zip(LANGS) {
-            item.set_checked(lang == settings.lang);
+        let pairs = settings.pairs();
+        let value = |key: &str| {
+            pairs
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.as_str())
+        };
+        for (item, key, v) in &self.choices {
+            item.set_checked(value(key) == Some(v.as_str()));
         }
-        for (item, hotkey) in self.hotkeys.iter().zip(HOTKEY_PRESETS) {
-            item.set_checked(hotkey == settings.hotkey);
-        }
-        for (item, n) in self.auto_stop.iter().zip(AUTO_STOP_CHOICES) {
-            item.set_checked(n == settings.auto_stop);
-        }
-        for (item, (_, _, a)) in self.after_stop.iter().zip(AFTER_STOP) {
-            item.set_checked(a == settings.after_stop);
+        let shown: Vec<&str> = value("buttons").unwrap_or("").split(',').collect();
+        for (item, (name, _)) in self.buttons.iter().zip(PANEL_BUTTONS) {
+            item.set_checked(shown.contains(&name));
         }
         self.current_hotkey
             .set_text(format!("Current: {}", settings.hotkey));
@@ -149,26 +196,18 @@ impl Tray {
 
     pub fn click(&self, id: &MenuId) -> Option<Click> {
         let id: &str = id.as_ref();
-        if let Some((_, _, lang)) = LANGS.iter().find(|l| l.0 == id) {
-            return Some(Click::Lang(*lang));
+        if let Some(name) = id.strip_prefix("button:") {
+            return Some(Click::ToggleButton(name.to_string()));
         }
-        if let Some(i) = id
-            .strip_prefix("hotkey-")
-            .and_then(|i| i.parse::<usize>().ok())
-        {
-            return HOTKEY_PRESETS.get(i).map(|h| Click::Hotkey(h.to_string()));
-        }
-        if let Some(n) = id.strip_prefix("autostop-").and_then(|n| n.parse().ok()) {
-            return Some(Click::AutoStop(n));
-        }
-        if let Some((_, _, a)) = AFTER_STOP.iter().find(|a| a.0 == id) {
-            return Some(Click::AfterStop(*a));
+        if let Some(i) = id.strip_prefix("recent-") {
+            return i.parse().ok().map(Click::Recent);
         }
         match id {
-            "hotkey-record" => Some(Click::RecordHotkey),
-            "autostart" => Some(Click::Autostart),
+            "show" => Some(Click::ShowPanel),
+            "open-settings" => Some(Click::OpenSettings),
+            "autostart" => Some(Click::ToggleAutostart),
             "quit" => Some(Click::Quit),
-            _ => id.strip_prefix("recent-")?.parse().ok().map(Click::Recent),
+            _ => Command::parse(id).map(Click::Command),
         }
     }
 }

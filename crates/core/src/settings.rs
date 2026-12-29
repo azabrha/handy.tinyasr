@@ -80,6 +80,7 @@ pub struct Settings {
     /// Seconds of silence after speech that stop the recording; 0 is off.
     pub auto_stop: u32,
     pub after_stop: AfterStop,
+    pub buttons: Buttons,
 }
 
 impl Default for Settings {
@@ -90,65 +91,141 @@ impl Default for Settings {
             autostart: false,
             auto_stop: 0,
             after_stop: AfterStop::Paste,
+            buttons: Buttons::default(),
         }
     }
 }
 
 impl Settings {
-    /// Reads `lang=auto|fa|en`, `hotkey=<Mod+Key>` (for example `Ctrl+Shift+B`),
-    /// `autostart=true|false`, `auto_stop=<one of AUTO_STOP_CHOICES>`,
-    /// `after_stop=paste|copy|show`. A missing file or a bad value gives the default for that value.
-    /// Old hotkey names such as `ctrl-shift-space` are bad values, so they give the default.
+    /// Reads "key=value" lines; see `apply` for the keys. A missing file or a bad value gives
+    /// the default for that value. Old hotkey names such as `ctrl-shift-space` are bad values.
     pub fn load(path: &Path) -> Settings {
         let mut s = Settings::default();
         let text = std::fs::read_to_string(path).unwrap_or_default();
         for line in text.lines() {
-            let Some((key, value)) = line.split_once('=') else {
-                continue;
-            };
-            match (key.trim(), value.trim()) {
-                ("lang", "auto") => s.lang = LangChoice::Auto,
-                ("lang", "fa") => s.lang = LangChoice::Fixed(Lang::Fa),
-                ("lang", "en") => s.lang = LangChoice::Fixed(Lang::En),
-                ("hotkey", v) if valid_hotkey(v) => s.hotkey = v.to_string(),
-                ("autostart", "true") => s.autostart = true,
-                ("autostart", "false") => s.autostart = false,
-                ("auto_stop", v) => {
-                    if let Some(&n) = AUTO_STOP_CHOICES.iter().find(|n| n.to_string() == v) {
-                        s.auto_stop = n;
-                    }
-                }
-                ("after_stop", "paste") => s.after_stop = AfterStop::Paste,
-                ("after_stop", "copy") => s.after_stop = AfterStop::Copy,
-                ("after_stop", "show") => s.after_stop = AfterStop::Show,
-                _ => {}
+            if let Some((key, value)) = line.split_once('=') {
+                s.apply(key.trim(), value.trim());
             }
         }
         s
     }
 
-    pub fn save(&self, path: &Path) -> Result<(), String> {
+    /// Sets one value from its text form, as in the settings file and the panel:
+    /// `lang=auto|fa|en`, `hotkey=<Mod+Key>` (for example `Ctrl+Shift+B`),
+    /// `autostart=true|false`, `auto_stop=<one of AUTO_STOP_CHOICES>`,
+    /// `after_stop=paste|copy|show`, `buttons=<comma list of record,copy,paste,settings>`.
+    /// Returns false (and changes nothing) for an unknown key or a bad value.
+    pub fn apply(&mut self, key: &str, value: &str) -> bool {
+        match (key, value) {
+            ("lang", "auto") => self.lang = LangChoice::Auto,
+            ("lang", "fa") => self.lang = LangChoice::Fixed(Lang::Fa),
+            ("lang", "en") => self.lang = LangChoice::Fixed(Lang::En),
+            ("hotkey", v) if valid_hotkey(v) => self.hotkey = v.to_string(),
+            ("autostart", "true") => self.autostart = true,
+            ("autostart", "false") => self.autostart = false,
+            ("auto_stop", v) => match AUTO_STOP_CHOICES.iter().find(|n| n.to_string() == v) {
+                Some(&n) => self.auto_stop = n,
+                None => return false,
+            },
+            ("after_stop", "paste") => self.after_stop = AfterStop::Paste,
+            ("after_stop", "copy") => self.after_stop = AfterStop::Copy,
+            ("after_stop", "show") => self.after_stop = AfterStop::Show,
+            ("buttons", v) => match Buttons::parse(v) {
+                Some(b) => self.buttons = b,
+                None => return false,
+            },
+            _ => return false,
+        }
+        true
+    }
+
+    /// Every value in its text form, in file order.
+    pub fn pairs(&self) -> Vec<(&'static str, String)> {
         let lang = match self.lang {
             LangChoice::Auto => "auto",
             LangChoice::Fixed(Lang::Fa) => "fa",
             LangChoice::Fixed(Lang::En) => "en",
         };
-        let hotkey = &self.hotkey;
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)
-                .map_err(|e| format!("cannot create settings folder {}: {e}", dir.display()))?;
-        }
         let after_stop = match self.after_stop {
             AfterStop::Paste => "paste",
             AfterStop::Copy => "copy",
             AfterStop::Show => "show",
         };
-        let text = format!(
-            "lang={lang}\nhotkey={hotkey}\nautostart={}\nauto_stop={}\nafter_stop={after_stop}\n",
-            self.autostart, self.auto_stop
-        );
+        vec![
+            ("lang", lang.to_string()),
+            ("hotkey", self.hotkey.clone()),
+            ("autostart", self.autostart.to_string()),
+            ("auto_stop", self.auto_stop.to_string()),
+            ("after_stop", after_stop.to_string()),
+            ("buttons", self.buttons.to_text()),
+        ]
+    }
+
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)
+                .map_err(|e| format!("cannot create settings folder {}: {e}", dir.display()))?;
+        }
+        let text: String = self
+            .pairs()
+            .into_iter()
+            .map(|(key, value)| format!("{key}={value}\n"))
+            .collect();
         std::fs::write(path, text)
             .map_err(|e| format!("cannot write settings file {}: {e}", path.display()))
+    }
+}
+
+/// Which optional buttons the panel shows (Close is always there).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Buttons {
+    pub record: bool,
+    pub copy: bool,
+    pub paste: bool,
+    pub settings: bool,
+}
+
+impl Default for Buttons {
+    fn default() -> Self {
+        Buttons {
+            record: true,
+            copy: true,
+            paste: true,
+            settings: true,
+        }
+    }
+}
+
+impl Buttons {
+    const NAMES: [&str; 4] = ["record", "copy", "paste", "settings"];
+
+    fn flags(&self) -> [bool; 4] {
+        [self.record, self.copy, self.paste, self.settings]
+    }
+
+    /// "record,paste" -> those two on. An empty text turns all off. An unknown name is an error.
+    fn parse(text: &str) -> Option<Buttons> {
+        let mut on = [false; 4];
+        for name in text.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+            let i = Self::NAMES.iter().position(|n| *n == name)?;
+            on[i] = true;
+        }
+        Some(Buttons {
+            record: on[0],
+            copy: on[1],
+            paste: on[2],
+            settings: on[3],
+        })
+    }
+
+    fn to_text(self) -> String {
+        let on: Vec<&str> = Self::NAMES
+            .iter()
+            .zip(self.flags())
+            .filter(|(_, on)| *on)
+            .map(|(n, _)| *n)
+            .collect();
+        on.join(",")
     }
 }
 
@@ -175,6 +252,12 @@ mod tests {
             autostart: true,
             auto_stop: 5,
             after_stop: AfterStop::Copy,
+            buttons: Buttons {
+                record: true,
+                copy: false,
+                paste: true,
+                settings: false,
+            },
         };
         s.save(&path).unwrap();
         assert_eq!(Settings::load(&path), s);
@@ -184,6 +267,12 @@ mod tests {
             autostart: false,
             auto_stop: 1,
             after_stop: AfterStop::Show,
+            buttons: Buttons {
+                record: false,
+                copy: false,
+                paste: false,
+                settings: false,
+            },
         };
         s2.save(&path).unwrap();
         assert_eq!(Settings::load(&path), s2);
@@ -296,5 +385,39 @@ mod tests {
         // Every name the recorder makes is also valid in the settings file.
         let name = hotkey_from_vk(0x87, true, true, true, true).unwrap();
         assert!(valid_hotkey(&name), "{name}");
+    }
+
+    #[test]
+    fn settings_apply_checks_every_value() {
+        let mut s = Settings::default();
+        assert!(s.apply("lang", "fa"));
+        assert!(s.apply("auto_stop", "2"));
+        assert!(s.apply("after_stop", "copy"));
+        assert!(s.apply("buttons", "paste, record"));
+        assert!(s.apply("autostart", "true"));
+        assert!(s.apply("hotkey", "Ctrl+Alt+K"));
+        let good = s.clone();
+        assert_eq!(s.buttons.to_text(), "record,paste");
+        // Bad values and unknown keys change nothing.
+        for (key, value) in [
+            ("lang", "de"),
+            ("auto_stop", "7"),
+            ("after_stop", "type"),
+            ("buttons", "record,delete"),
+            ("autostart", "yes"),
+            ("hotkey", "Ctrl+Shift+<"),
+            ("volume", "3"),
+        ] {
+            assert!(!s.apply(key, value), "{key}={value}");
+            assert_eq!(s, good, "{key}={value}");
+        }
+        // An empty button list is valid: all optional buttons are hidden.
+        assert!(s.apply("buttons", ""));
+        assert_eq!(s.buttons.flags(), [false; 4]);
+        // Every value written by pairs() is read back by apply().
+        for (key, value) in good.pairs() {
+            assert!(s.apply(key, &value), "{key}={value}");
+        }
+        assert_eq!(s, good);
     }
 }

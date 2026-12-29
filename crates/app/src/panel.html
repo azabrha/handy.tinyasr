@@ -1,0 +1,214 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff; --fg: #1b1b1f; --muted: #6b6b76; --line: #e6e6eb;
+    --field: #f5f5f8; --hover: #ececf1; --accent: #2563eb; --red: #e5484d; --ok: #2f9e44;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1f1f23; --fg: #f1f1f4; --muted: #9c9ca8; --line: #34343b;
+      --field: #2a2a30; --hover: #33333a; --accent: #4c8dff; --red: #ff6369; --ok: #4cc26a;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    background: var(--bg); color: var(--fg);
+    font: 13px/1.45 "Segoe UI Variable Text", "Segoe UI", Tahoma, sans-serif;
+    display: flex; flex-direction: column; user-select: none;
+  }
+  header {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 10px 8px 14px; cursor: default;
+  }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.rec { background: var(--red); animation: pulse 1.2s ease-in-out infinite; }
+  .dot.busy { background: var(--accent); animation: pulse .8s ease-in-out infinite; }
+  .dot.ready { background: var(--ok); }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .title { font-weight: 600; }
+  #status { color: var(--muted); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #status.error { color: var(--red); white-space: normal; }
+  button {
+    font: inherit; color: inherit; border: 0; background: var(--field);
+    border-radius: 8px; padding: 7px 12px; display: inline-flex; align-items: center; gap: 6px;
+    cursor: pointer; transition: background .12s;
+  }
+  button:hover:not(:disabled) { background: var(--hover); }
+  button:disabled { opacity: .45; cursor: default; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button.icon { background: transparent; padding: 5px; border-radius: 6px; }
+  button.icon:hover { background: var(--hover); }
+  svg { width: 16px; height: 16px; flex: none; }
+  main, #settings { flex: 1; display: flex; flex-direction: column; padding: 0 14px 12px; min-height: 0; }
+  #text {
+    flex: 1; overflow-y: auto; background: var(--field); border-radius: 10px;
+    padding: 10px 12px; font-size: 15px; line-height: 1.6; user-select: text; white-space: pre-wrap;
+    unicode-bidi: plaintext;
+  }
+  #text:empty::before { content: attr(data-empty); color: var(--muted); font-size: 13px; }
+  footer { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
+  #record { background: var(--red); color: #fff; }
+  #record:hover:not(:disabled) { filter: brightness(1.08); background: var(--red); }
+  #record.stop { background: var(--fg); color: var(--bg); }
+  .hint { margin-inline-start: auto; color: var(--muted); font-size: 12px; }
+  #settings { overflow-y: auto; gap: 10px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .row label { color: var(--fg); }
+  select {
+    font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line);
+    border-radius: 8px; padding: 5px 8px; min-width: 170px;
+  }
+  .checks { display: flex; gap: 12px; flex-wrap: wrap; }
+  .checks label { display: inline-flex; align-items: center; gap: 4px; }
+  input[type=checkbox] { accent-color: var(--accent); }
+  .small { font-size: 12px; color: var(--muted); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header id="drag">
+  <span class="dot" id="dot"></span>
+  <span class="title">tinydict</span>
+  <span id="status"></span>
+  <button class="icon" id="gear" title="Settings" aria-label="Settings">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+  </button>
+  <button class="icon" id="close" title="Close" aria-label="Close">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
+</header>
+
+<main id="main">
+  <div id="text" data-empty=""></div>
+  <footer>
+    <button id="record"><svg id="recIcon" viewBox="0 0 24 24"></svg><span id="recLabel">Record</span></button>
+    <button id="copy" title="Copy the text">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><span id="copyLabel">Copy</span>
+    </button>
+    <button id="paste" title="Paste into the app you work in">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1M9 11h6M9 15h4"/></svg><span>Paste</span>
+    </button>
+    <span class="hint" id="hint"></span>
+  </footer>
+</main>
+
+<section id="settings" hidden>
+  <div class="row"><label for="lang">Language</label>
+    <select id="lang" data-key="lang">
+      <option value="auto">Auto (Persian / English)</option>
+      <option value="fa">Persian</option>
+      <option value="en">English</option>
+    </select></div>
+  <div class="row"><label for="hotkey">Hotkey</label>
+    <span><select id="hotkey" data-key="hotkey"></select>
+    <button id="recordHotkey" title="Press the keys you want">Record</button></span></div>
+  <div class="row"><label for="auto_stop">Auto stop on silence</label>
+    <select id="auto_stop" data-key="auto_stop"></select></div>
+  <div class="row"><label for="after_stop">After stop</label>
+    <select id="after_stop" data-key="after_stop">
+      <option value="paste">Paste into the app</option>
+      <option value="copy">Copy to clipboard</option>
+      <option value="show">Only show</option>
+    </select></div>
+  <div class="row"><label>Panel buttons</label>
+    <span class="checks" id="buttons">
+      <label><input type="checkbox" value="record">Record</label>
+      <label><input type="checkbox" value="copy">Copy</label>
+      <label><input type="checkbox" value="paste">Paste</label>
+      <label><input type="checkbox" value="settings">Settings</label>
+    </span></div>
+  <div class="row"><label for="autostart">Start at login</label>
+    <input type="checkbox" id="autostart"></div>
+  <div class="row"><span class="small">Saved at once.</span><button id="back">Done</button></div>
+</section>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const send = m => window.ipc.postMessage(m);
+  const REC = '<circle cx="12" cy="12" r="6" fill="currentColor"/>';
+  const STOP = '<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>';
+  let state = null;
+
+  function showSettings(on) {
+    $("settings").hidden = !on;
+    $("main").hidden = on;
+  }
+  window.showSettings = () => showSettings(true);
+
+  function options(select, values, labels, current) {
+    const list = values.includes(current) ? values : [current, ...values];
+    select.innerHTML = "";
+    for (const v of list) {
+      const o = document.createElement("option");
+      o.value = v; o.textContent = labels ? labels(v) : v;
+      select.appendChild(o);
+    }
+    select.value = current;
+  }
+
+  window.render = s => {
+    state = s;
+    const set = s.settings;
+    $("status").textContent = s.status;
+    $("status").className = s.error ? "error" : "";
+    $("dot").className = "dot " + (s.recording ? "rec" : s.busy ? "busy" : s.error ? "" : "ready");
+    if ($("text").textContent !== s.text) {
+      $("text").textContent = s.text;
+      $("text").scrollTop = $("text").scrollHeight;
+    }
+    $("text").dataset.empty = "Press " + set.hotkey + " and speak.";
+    $("hint").textContent = set.hotkey;
+    $("recIcon").innerHTML = s.recording ? STOP : REC;
+    $("recLabel").textContent = s.recording ? "Stop" : s.busy ? "Working..." : "Record";
+    $("record").className = s.recording ? "stop" : "";
+    $("record").disabled = s.busy;
+    const hasText = s.text.trim() !== "" && !s.recording;
+    $("copy").disabled = !hasText;
+    $("paste").disabled = !hasText;
+    const shown = set.buttons.split(",");
+    $("record").hidden = !shown.includes("record");
+    $("copy").hidden = !shown.includes("copy");
+    $("paste").hidden = !shown.includes("paste");
+    $("gear").hidden = !shown.includes("settings");
+    $("lang").value = set.lang;
+    options($("hotkey"), s.hotkeyPresets, null, set.hotkey);
+    options($("auto_stop"), s.autoStopChoices, v => v === "0" ? "Off" : v + " s", set.auto_stop);
+    $("after_stop").value = set.after_stop;
+    for (const box of $("buttons").querySelectorAll("input")) box.checked = shown.includes(box.value);
+    $("autostart").checked = set.autostart === "true";
+    $("recordHotkey").textContent = s.recordingHotkey ? "Press keys..." : "Record";
+  };
+
+  for (const select of document.querySelectorAll("select[data-key]")) {
+    select.addEventListener("change", () => send("set:" + select.dataset.key + "=" + select.value));
+  }
+  $("buttons").addEventListener("change", () => {
+    const on = [...$("buttons").querySelectorAll("input:checked")].map(b => b.value);
+    send("set:buttons=" + on.join(","));
+  });
+  $("autostart").addEventListener("change", e => send("set:autostart=" + e.target.checked));
+  $("record").onclick = () => send("record");
+  $("copy").onclick = () => {
+    send("copy");
+    $("copyLabel").textContent = "Copied";
+    setTimeout(() => { $("copyLabel").textContent = "Copy"; }, 1200);
+  };
+  $("paste").onclick = () => send("paste");
+  $("close").onclick = () => send("close");
+  $("gear").onclick = () => showSettings(true);
+  $("back").onclick = () => showSettings(false);
+  $("recordHotkey").onclick = () => send("record-hotkey");
+  // Drag the panel by its header (not by its buttons).
+  $("drag").addEventListener("mousedown", e => {
+    if (e.button === 0 && !e.target.closest("button")) send("drag");
+  });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") send("close"); });
+  send("ready");
+</script>
+</body>
+</html>

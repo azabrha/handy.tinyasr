@@ -6,7 +6,7 @@ mod tray;
 
 use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
-use platform::{Panel, PanelClick};
+use platform::Panel;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -16,6 +16,7 @@ use tinydict_core::flow::{Action, Event, Flow, MIN_SAMPLES};
 use tinydict_core::history::History;
 use tinydict_core::settings::{AfterStop, DEFAULT_HOTKEY, Settings};
 use tinydict_core::silence::Silence;
+use tinydict_core::ui::{Command, State};
 use tray::{Click, Tray};
 use tray_icon::menu::MenuEvent;
 
@@ -83,8 +84,12 @@ struct App {
     mic: Option<platform::Mic>,
     jobs: Sender<Job>,
     done: Receiver<Done>,
-    /// The text in the panel, for the Copy button.
+    /// What the panel shows; `dirty` sends it again at the end of the tick.
+    status: String,
+    error: bool,
     text: String,
+    recording_hotkey: bool,
+    dirty: bool,
     live_pending: bool,
     live_at: Instant,
     /// Silence at the end of the recording, for auto stop.
@@ -113,12 +118,12 @@ impl App {
         // Rewrites a missing or broken file with valid values.
         save(&settings, &config);
         let tray = Tray::new(&settings)?;
-        let panel = Panel::new()?;
+        let panel = Panel::new(include_str!("panel.html"))?;
         let hotkeys = GlobalHotKeyManager::new().map_err(|e| e.to_string())?;
         let (jobs, job_rx) = channel();
         let (done_tx, done) = channel();
         std::thread::spawn(move || worker(job_rx, done_tx));
-        let app = App {
+        let mut app = App {
             tray,
             panel,
             hotkeys,
@@ -130,7 +135,11 @@ impl App {
             mic: None,
             jobs,
             done,
+            status: String::new(),
+            error: false,
             text: String::new(),
+            recording_hotkey: false,
+            dirty: true,
             live_pending: false,
             live_at: Instant::now(),
             silence: Silence::default(),
@@ -138,12 +147,9 @@ impl App {
         };
         // The panel shows at start, so the user sees that the app runs and which key to press.
         match app.hotkeys.register(app.hotkey) {
-            Ok(()) => app.status(&format!(
-                "Ready. Press {} to start and again to stop.",
-                app.settings.hotkey
-            )),
+            Ok(()) => app.status(&format!("Ready. Press {} to start.", app.settings.hotkey)),
             Err(e) => app.error(&format!(
-                "cannot register the hotkey {}: {e}. Choose another one in the tray menu.",
+                "cannot register the hotkey {}: {e}. Choose another one in Settings.",
                 app.settings.hotkey
             )),
         }
@@ -151,32 +157,47 @@ impl App {
         Ok(app)
     }
 
-    fn status(&self, text: &str) {
-        self.panel.set_status(text);
+    fn status(&mut self, text: &str) {
+        self.status = text.to_string();
+        self.error = false;
+        self.dirty = true;
     }
 
-    fn error(&self, msg: &str) {
+    fn error(&mut self, msg: &str) {
         log(msg);
-        self.panel.set_status(&format!("Error: {msg}"));
+        self.status = format!("Error: {msg}");
+        self.error = true;
+        self.dirty = true;
         self.panel.show();
     }
 
     fn set_text(&mut self, text: &str) {
         self.text = text.to_string();
-        self.panel.set_text(text);
+        self.dirty = true;
+    }
+
+    fn samples(&self) -> usize {
+        self.mic.as_ref().map_or(0, platform::Mic::len)
     }
 
     /// Handles all waiting key, engine, panel and menu events. Returns `false` to quit.
     fn tick(&mut self) -> bool {
+        self.panel.track_focus();
         while let Ok(e) = GlobalHotKeyEvent::receiver().try_recv() {
             if e.id == self.hotkey.id() && matches!(e.state, HotKeyState::Pressed) {
-                let samples = self.mic.as_ref().map_or(0, platform::Mic::len);
+                let samples = self.samples();
                 self.on_flow(Event::Toggle { samples });
             }
         }
         match platform::recorded_hotkey() {
-            Some(Some(name)) => self.set_hotkey(name),
-            Some(None) => self.status("Hotkey not changed."),
+            Some(Some(name)) => {
+                self.recording_hotkey = false;
+                self.set_hotkey(name);
+            }
+            Some(None) => {
+                self.recording_hotkey = false;
+                self.status("Hotkey not changed.");
+            }
             None => {}
         }
         while let Ok(done) = self.done.try_recv() {
@@ -184,14 +205,10 @@ impl App {
         }
         self.live_text();
         self.auto_stop();
-        for click in self.panel.clicks() {
-            match click {
-                PanelClick::Stop => {
-                    let samples = self.mic.as_ref().map_or(0, platform::Mic::len);
-                    self.on_flow(Event::Stop { samples });
-                }
-                PanelClick::Copy => copy(&self.text),
-                PanelClick::Close => self.panel.hide(),
+        for message in self.panel.commands() {
+            match Command::parse(&message) {
+                Some(command) => self.on_command(command),
+                None => log(&format!("unknown panel message: {message:?}")),
             }
         }
         while let Ok(e) = MenuEvent::receiver().try_recv() {
@@ -201,7 +218,74 @@ impl App {
                 None => {}
             }
         }
+        if self.dirty {
+            self.dirty = false;
+            let state = State {
+                status: &self.status,
+                error: self.error,
+                text: &self.text,
+                recording: self.flow.recording(),
+                busy: self.flow.busy(),
+                recording_hotkey: self.recording_hotkey,
+                settings: &self.settings,
+            };
+            self.panel.render(&state.to_json());
+        }
         true
+    }
+
+    fn on_command(&mut self, command: Command) {
+        match command {
+            Command::Record => {
+                let samples = self.samples();
+                self.on_flow(Event::Toggle { samples });
+            }
+            Command::Copy => copy(&self.text),
+            Command::Paste => {
+                if let Err(e) = platform::paste(&self.text) {
+                    self.error(&format!("paste failed: {e}"));
+                }
+            }
+            Command::Close => self.panel.hide(),
+            Command::RecordHotkey => match platform::record_hotkey() {
+                Ok(()) => {
+                    self.recording_hotkey = true;
+                    self.status("Press the new hotkey now (Esc cancels).");
+                }
+                Err(e) => self.error(&e),
+            },
+            Command::Set(key, value) => self.set(&key, &value),
+            Command::Ready => self.dirty = true,
+            Command::Drag => {}
+        }
+    }
+
+    /// Changes one setting from the panel or the menu, then saves.
+    fn set(&mut self, key: &str, value: &str) {
+        match key {
+            // These need the OS too, so they are applied only when the OS call works.
+            "hotkey" => return self.set_hotkey(value.to_string()),
+            "autostart" => {
+                let on = value == "true";
+                if let Err(e) = platform::set_autostart(on) {
+                    self.error(&format!("cannot change start at login: {e}"));
+                } else {
+                    self.settings.autostart = on;
+                }
+            }
+            _ => {
+                if !self.settings.apply(key, value) {
+                    log(&format!("bad setting {key}={value}"));
+                }
+            }
+        }
+        self.saved();
+    }
+
+    fn saved(&mut self) {
+        self.tray.show(&self.settings);
+        save(&self.settings, &self.config);
+        self.dirty = true;
     }
 
     fn on_flow(&mut self, event: Event) {
@@ -213,10 +297,7 @@ impl App {
                     self.silence = Silence::default();
                     self.silence_len = 0;
                     self.set_text("");
-                    self.status(&format!(
-                        "Recording... Press {} or Stop to finish.",
-                        self.settings.hotkey
-                    ));
+                    self.status("Listening...");
                     self.panel.show();
                 }
                 Err(e) => {
@@ -294,14 +375,14 @@ impl App {
                 self.set_text(&text);
                 match self.settings.after_stop {
                     AfterStop::Paste => match platform::paste(&text) {
-                        Ok(()) => self.status("Done. The text is pasted."),
+                        Ok(()) => self.status("Pasted."),
                         Err(e) => self.error(&format!("paste failed: {e}. Use Copy.")),
                     },
                     AfterStop::Copy => {
                         copy(&text);
-                        self.status("Done. The text is on the clipboard.");
+                        self.status("Copied to the clipboard.");
                     }
-                    AfterStop::Show => self.status("Done. Use Copy to copy the text."),
+                    AfterStop::Show => self.status("Done."),
                 }
                 self.history.push(text);
                 self.tray.set_recent(self.history.items());
@@ -322,39 +403,47 @@ impl App {
         let _ = self.hotkeys.unregister(self.hotkey);
         match self.hotkeys.register(new) {
             Ok(()) => {
-                self.hotkey = new;
-                self.settings.hotkey = name;
-                self.status(&format!("New hotkey: {}", self.settings.hotkey));
+                if self.settings.apply("hotkey", &name) {
+                    self.hotkey = new;
+                    self.status(&format!("New hotkey: {name}"));
+                } else {
+                    let _ = self.hotkeys.unregister(new);
+                    let _ = self.hotkeys.register(self.hotkey);
+                    self.error(&format!("cannot save the hotkey {name}"));
+                }
             }
             Err(e) => {
                 let _ = self.hotkeys.register(self.hotkey);
                 self.error(&format!("cannot register the hotkey {name}: {e}"));
             }
         }
-        self.tray.show(&self.settings);
-        save(&self.settings, &self.config);
+        self.saved();
     }
 
     fn on_click(&mut self, click: Click) {
         match click {
-            Click::Lang(lang) => self.settings.lang = lang,
-            Click::AutoStop(n) => self.settings.auto_stop = n,
-            Click::AfterStop(a) => self.settings.after_stop = a,
-            Click::Hotkey(name) => return self.set_hotkey(name),
-            Click::RecordHotkey => match platform::record_hotkey() {
-                Ok(()) => {
-                    self.set_text("");
-                    self.status("Press the new hotkey now (Esc cancels).");
-                    self.panel.show();
-                }
-                Err(e) => self.error(&e),
-            },
-            Click::Autostart => {
+            Click::Command(command) => self.on_command(command),
+            Click::ShowPanel => self.panel.show(),
+            Click::OpenSettings => self.panel.show_settings(),
+            Click::ToggleAutostart => {
                 let on = !self.settings.autostart;
-                match platform::set_autostart(on) {
-                    Ok(()) => self.settings.autostart = on,
-                    Err(e) => self.error(&format!("cannot change start at login: {e}")),
+                self.set("autostart", &on.to_string());
+            }
+            Click::ToggleButton(name) => {
+                let pairs = self.settings.pairs();
+                let now = pairs
+                    .iter()
+                    .find(|(k, _)| *k == "buttons")
+                    .map_or("", |(_, v)| v);
+                let mut shown: Vec<&str> = now.split(',').filter(|b| !b.is_empty()).collect();
+                match shown.iter().position(|b| *b == name) {
+                    Some(i) => {
+                        shown.remove(i);
+                    }
+                    None => shown.push(&name),
                 }
+                let value = shown.join(",");
+                self.set("buttons", &value);
             }
             Click::Recent(i) => {
                 if let Some(text) = self.history.items().get(i) {
@@ -363,8 +452,8 @@ impl App {
             }
             Click::Quit => {}
         }
+        // A menu click toggles its own check mark; set them all back from the settings.
         self.tray.show(&self.settings);
-        save(&self.settings, &self.config);
     }
 }
 

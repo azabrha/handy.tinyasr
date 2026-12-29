@@ -33,20 +33,25 @@ The app lives in the system tray. A small panel shows the status and the text wh
 
 - Press the hotkey (default `Ctrl+Shift+B`, left or right Ctrl and Shift), speak, then press
   it again or click **Stop**.
-- The panel shows the status and the live text (updated about once a second). It never takes
-  the focus from your app. **Copy** copies the text, **Close** hides the panel.
-- Tray menu:
+- The panel (an HTML page in WebView2, light or dark like Windows) shows the status and the
+  live text, updated about once a second. Its buttons:
+  - **Record** starts a recording; while it runs it becomes **Stop**.
+  - **Copy** and **Paste** work when there is text. **Paste** puts it into the app you work in.
+  - The gear opens the settings; **X** (or Esc) hides the panel.
+- Tray menu: **Show panel**, **Settings**, **Recent** (the last 10 texts; click one to copy it)
+  and **Quit**.
+- Settings (in the panel and in the tray **Settings** menu):
   - **Language**: `Auto (fa/en)` (detect Persian or English), `Persian`, `English`.
-  - **Hotkey**: `Ctrl+Shift+B`, `Ctrl+Shift+Space`, `Ctrl+Alt+Space`, `F9`, or
-    **Record a new hotkey...**: press the keys you want (Esc cancels).
+  - **Hotkey**: `Ctrl+Shift+B`, `Ctrl+Shift+Space`, `Ctrl+Alt+Space`, `F9`, or record a new one:
+    press the keys you want (Esc cancels).
   - **Auto stop on silence**: `Off`, `1 s`, `2 s`, `3 s`, `5 s`. The recording stops after this
     much silence that follows speech.
   - **After stop**: `Paste into the app` (default), `Copy to clipboard`, or `Only show` in the panel.
+  - **Panel buttons**: show or hide Record, Copy, Paste and Settings.
   - **Start at login**: start TinyDict when you log in.
-  - **Recent**: the last 10 texts; click one to copy it.
-  - **Quit**.
 - Settings are saved in `%APPDATA%\tinydict\settings.txt`.
 - Errors are written to `tinydict.log`, next to `tinydict.exe`.
+- The panel needs the WebView2 Runtime. It is part of Windows 11 and of updated Windows 10.
 
 ## Repository layout
 

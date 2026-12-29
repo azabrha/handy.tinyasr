@@ -59,6 +59,11 @@ impl Flow {
     pub fn recording(&self) -> bool {
         self.state == State::Recording
     }
+
+    /// True while the engine works on the final text.
+    pub fn busy(&self) -> bool {
+        self.state == State::Transcribing
+    }
 }
 
 #[cfg(test)]
@@ -81,12 +86,13 @@ mod tests {
                 samples: MIN_SAMPLES,
             },
         ] {
-            assert!(!f.recording());
+            assert!(!f.recording() && !f.busy());
             assert_eq!(f.on(START), Action::StartRecording);
-            assert!(f.recording());
+            assert!(f.recording() && !f.busy());
             assert_eq!(f.on(stop), Action::StopAndTranscribe);
-            assert!(!f.recording());
+            assert!(!f.recording() && f.busy());
             assert_eq!(f.on(Event::Done), Action::None);
+            assert!(!f.busy());
         }
     }
 

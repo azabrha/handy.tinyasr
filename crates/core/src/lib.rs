@@ -7,3 +7,4 @@ pub mod history;
 pub mod settings;
 pub mod silence;
 pub mod text;
+pub mod ui;
