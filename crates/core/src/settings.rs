@@ -29,6 +29,8 @@ fn valid_hotkey(value: &str) -> bool {
         && value
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'+')
+        // No empty part: "Esc+", "+B" and "Ctrl++B" are not keys.
+        && !value.split('+').any(str::is_empty)
 }
 
 /// Builds a hotkey name from Windows virtual-key codes, for the "record a hotkey" menu.
@@ -649,6 +651,9 @@ mod tests {
             ("buttons", "record,delete"),
             ("autostart", "yes"),
             ("hotkey", "Ctrl+Shift+<"),
+            ("hotkey", "Ctrl+"),
+            ("panel_hotkey", "+M"),
+            ("hotkey", "Ctrl++B"),
             ("panel_hotkey", ""),
             // One key cannot have both actions.
             ("panel_hotkey", "Ctrl+Alt+K"),
