@@ -32,12 +32,13 @@ The app lives in the system tray. A small panel shows the status and the text wh
 ## Use
 
 - Press the hotkey (default `Ctrl+Shift+B`, left or right Ctrl and Shift), speak, then press
-  it again or click **Stop**.
+  it again or click **Stop**. `Esc` (or **Cancel**) drops the recording: nothing is pasted.
 - The panel (an HTML page in WebView2, light or dark like Windows) shows the status and the
   live text, updated about once a second. Its buttons:
   - **Listen** starts a recording; while it runs it becomes **Stop**.
-  - **Copy** and **Paste** work when there is text. **Paste** puts it into the app you work in.
-  - The gear opens the settings; **-** (or Esc) hides the panel. `Ctrl+Shift+M` hides it or
+  - **Copy** works when there is text.
+  - **Cancel** shows while a recording or its transcription runs and drops it.
+  - The gear opens the settings; **-** (or Esc when nothing runs) hides the panel. `Ctrl+Shift+M` hides it or
     shows it again, from any app.
 - Tray menu: **Show panel**, **Settings** (opens the settings), **Recent** (the last 10 texts;
   click one to copy it) and **Quit**.
@@ -47,14 +48,22 @@ The app lives in the system tray. A small panel shows the status and the text wh
     `Persian`, `English`.
   - **Recording** > **Auto stop on silence**: `Off`, `1 s`, `2 s`, `3 s`, `5 s`. The recording stops after this
     much silence that follows speech.
-  - **Recording** > **After stop**: `Paste into the app` (default), `Copy to clipboard`, or `Only show` in the panel.
+  - **Recording** > **After stop**: `Paste` (default) into the app you work in, `Copy` to the
+    clipboard, or `Show` in the panel only. With `Paste`:
+    - **Then press**: keys pressed after the paste, for example `Enter` to send a chat message.
+      Click the key box, then press the keys; a key alone is allowed.
+    - **Also keep it in the clipboard**: otherwise the clipboard gets its old text back.
+  - **Recording** > **Hide the panel** (with `Paste` or `Copy`): hide the panel when the text is out.
   - **Recording** > **Accuracy / speed**: the beam width of tinyasr, `1`, `2` or `4` (default). Measured on the
     test audio: English WER 11% with beam 1 and 9% with beam 2 or 4; Persian 4% with all.
     Beam 1 was not faster either, so `4` is the best choice.
     Beam 8 is not offered: it was no more accurate than 4.
-  - **Shortcuts** > **Dictate** (default `Ctrl+Shift+B`) and **Show / hide panel** (default
-    `Ctrl+Shift+M`): click one, then press the new keys (Esc cancels). The two must differ.
-  - **Panel**: show or hide the Listen, Copy, Paste and Settings buttons.
+  - **Shortcuts** > **Dictate** (default `Ctrl+Shift+B`), **Cancel** (default `Esc`) and
+    **Show / hide panel** (default `Ctrl+Shift+M`), all from any app: click one, then press the
+    new keys (Esc keeps the old ones, except for Cancel, where Esc is a valid key). The three
+    must differ. **Cancel** is registered only while a recording or its transcription runs,
+    so `Esc` works as usual in other apps the rest of the time.
+  - **Panel**: show or hide the Listen, Copy and Settings buttons.
 - Settings are saved in `%APPDATA%\tinydict\settings.txt`.
 - Errors are written to `tinydict.log`, next to `tinydict.exe`.
 - The panel needs the WebView2 Runtime. It is part of Windows 11 and of updated Windows 10.

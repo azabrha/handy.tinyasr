@@ -56,6 +56,8 @@
   #record { background: var(--red); color: #fff; }
   #record:hover:not(:disabled) { filter: brightness(1.08); background: var(--red); }
   #record.stop { background: var(--fg); color: var(--bg); }
+  #cancel { background: transparent; border: 1px solid var(--line); }
+  #cancel:hover { background: transparent; border-color: var(--red); color: var(--red); }
   .hint { margin-inline-start: auto; color: var(--muted); font-size: 12px; }
 
   #settings { flex: 1; display: flex; min-height: 0; border-top: 1px solid var(--line); }
@@ -88,6 +90,17 @@
   input.switch:checked { background: var(--accent); }
   input.switch:checked::after { left: 18px; }
   .foot { color: var(--muted); font-size: 11.5px; }
+  .row.sub { padding-inline-start: 22px; position: relative; }
+  .row.sub::before {
+    content: ""; position: absolute; left: 8px; top: 0; bottom: 50%; width: 8px;
+    border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); border-bottom-left-radius: 5px;
+  }
+  .right { display: flex; align-items: center; gap: 10px; }
+  .key.off { opacity: .4; }
+  .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
+  .seg button { background: transparent; color: var(--muted); padding: 3px 12px; border-radius: 6px; }
+  .seg button.on { background: var(--hover); color: var(--fg); }
+  .say b { color: var(--fg); font-weight: 600; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -112,8 +125,8 @@
     <button id="copy" title="Copy the text">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><span id="copyLabel">Copy</span>
     </button>
-    <button id="paste" title="Paste into the app you work in">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1M9 11h6M9 15h4"/></svg><span>Paste</span>
+    <button id="cancel" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 7l10 10M17 7L7 17"/></svg><span>Cancel</span>
     </button>
     <span class="hint" id="hint"></span>
   </footer>
@@ -148,19 +161,32 @@
     <div class="group">
       <div class="row"><label for="auto_stop">Auto stop on silence<small>Stop when you are quiet this long.</small></label>
         <select id="auto_stop" data-key="auto_stop"></select></div>
-      <div class="row"><label for="after_stop">After stop<small>What happens with the text.</small></label>
-        <select id="after_stop" data-key="after_stop">
-          <option value="paste">Paste into the app</option>
-          <option value="copy">Copy to clipboard</option>
-          <option value="show">Only show</option>
-        </select></div>
     </div>
+    <div class="group">
+      <div class="row"><span>After stop<small>What happens with the text.</small></span>
+        <span class="seg" id="after_stop" role="radiogroup" aria-label="After stop">
+          <button data-value="paste" role="radio">Paste</button>
+          <button data-value="copy" role="radio">Copy</button>
+          <button data-value="show" role="radio">Show</button>
+        </span></div>
+      <div class="row sub" id="row-press"><label for="press_after_paste">Then press<small>A key after the paste, for example Enter to send a chat message.</small></label>
+        <span class="right"><button class="key" data-hotkey="press_keys"></button>
+          <input type="checkbox" class="switch" id="press_after_paste" data-flag="press_after_paste"></span></div>
+      <div class="row sub" id="row-keep"><label for="keep_clipboard">Also keep it in the clipboard<small>Otherwise the clipboard gets its old content back.</small></label>
+        <input type="checkbox" class="switch" id="keep_clipboard" data-flag="keep_clipboard"></div>
+      <div class="row sub" id="row-hide"><label for="hide_panel">Hide the panel<small id="hideHint"></small></label>
+        <input type="checkbox" class="switch" id="hide_panel" data-flag="hide_panel"></div>
+      <div class="row sub foot" id="row-show">The text stays in the panel. Use its Copy button.</div>
+    </div>
+    <div class="foot say" id="say"></div>
   </div>
   <div class="pane" id="shortcuts" hidden>
     <h3>Shortcuts</h3>
     <div class="group">
       <div class="row"><span>Dictate<small>Start and stop listening, from any app.</small></span>
         <button class="key" data-hotkey="hotkey"></button></div>
+      <div class="row"><span>Cancel<small>Drop the recording, nothing is pasted. Works only while listening or transcribing.</small></span>
+        <button class="key" data-hotkey="cancel_hotkey"></button></div>
       <div class="row"><span>Show / hide panel<small>Hide the panel or bring it back, from any app.</small></span>
         <button class="key" data-hotkey="panel_hotkey"></button></div>
     </div>
@@ -173,8 +199,6 @@
         <input type="checkbox" class="switch" id="b-record" value="record"></div>
       <div class="row"><label for="b-copy">Copy button<small>Enabled when there is text.</small></label>
         <input type="checkbox" class="switch" id="b-copy" value="copy"></div>
-      <div class="row"><label for="b-paste">Paste button<small>Pastes into the app you work in.</small></label>
-        <input type="checkbox" class="switch" id="b-paste" value="paste"></div>
       <div class="row"><label for="b-settings">Settings button<small>Settings is also in the tray menu.</small></label>
         <input type="checkbox" class="switch" id="b-settings" value="settings"></div>
     </div>
@@ -188,6 +212,7 @@
   const STOP = '<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>';
   const beamLabel = b => b === "1" ? "Less accurate (beam 1)" : b === "4" ? "Default (beam 4)" : "Beam " + b;
   const keys = name => name.split("+").map(k => "<kbd>" + k.replace(/[<&]/g, "") + "</kbd>").join("");
+  const waitText = key => key === "cancel_hotkey" ? "Press the new key..." : "Press new keys... (Esc cancels)";
 
   // Not named showSettings: a top-level function is also window.showSettings, and the line
   // below would replace it with a function that calls itself.
@@ -201,6 +226,30 @@
   }
   window.showSettings = () => setView(true);
   let shown = ["settings"];
+  let running = false;
+
+  // The After stop buttons, the options that fit the chosen one, and a line in words.
+  function afterStop(set) {
+    const mode = set.after_stop;
+    for (const b of $("after_stop").children) {
+      b.classList.toggle("on", b.dataset.value === mode);
+      b.setAttribute("aria-checked", b.dataset.value === mode);
+    }
+    for (const flag of ["press_after_paste", "keep_clipboard", "hide_panel"]) $(flag).checked = set[flag] === "true";
+    $("row-press").hidden = $("row-keep").hidden = mode !== "paste";
+    $("row-hide").hidden = mode === "show";
+    $("row-show").hidden = mode !== "show";
+    $("hideHint").textContent = "Bring it back with " + set.panel_hotkey + " or the tray.";
+    const press = set.press_after_paste === "true";
+    const steps = [{ paste: "paste it into the app", copy: "copy it to the clipboard", show: "show it in the panel" }[mode]];
+    if (mode === "paste" && press) steps.push("press " + set.press_keys);
+    if (mode === "paste" && set.keep_clipboard === "true") steps.push("keep it in the clipboard");
+    if (mode !== "show" && set.hide_panel === "true") steps.push("hide the panel");
+    $("say").innerHTML = "";
+    $("say").append("After you stop: ", Object.assign(document.createElement("b"), { textContent: steps.join(", then ") }), ".");
+    // The key box is dim while Then press is off; a click still records a new key.
+    document.querySelector("[data-hotkey=press_keys]").classList.toggle("off", !press);
+  }
 
   function showPane(name) {
     for (const b of $("nav").children) b.classList.toggle("on", b.dataset.pane === name);
@@ -229,30 +278,31 @@
     }
     // The hint shows only while nothing happens; the status line says what goes on.
     $("text").dataset.empty = s.recording || s.busy ? "" : "Press " + set.hotkey + " and speak.";
-    $("hint").textContent = set.hotkey;
     $("close").title = "Hide (" + set.panel_hotkey + ")";
+    running = s.recording || s.busy;
+    $("cancel").hidden = !running;
+    $("cancel").title = "Cancel (" + set.cancel_hotkey + ")";
+    $("hint").textContent = running ? set.cancel_hotkey + " cancels" : set.hotkey;
     $("recIcon").innerHTML = s.recording ? STOP : REC;
     $("recLabel").textContent = s.recording ? "Stop" : s.busy ? "Working..." : "Listen";
     $("record").className = s.recording ? "stop" : "";
     $("record").disabled = s.busy;
-    const hasText = s.text.trim() !== "" && !s.recording;
-    $("copy").disabled = !hasText;
-    $("paste").disabled = !hasText;
+    $("copy").disabled = s.text.trim() === "" || running;
     shown = set.buttons.split(",");
     $("record").hidden = !shown.includes("record");
-    $("copy").hidden = !shown.includes("copy");
-    $("paste").hidden = !shown.includes("paste");
+    // Cancel takes the place of Copy while something runs.
+    $("copy").hidden = !shown.includes("copy") || running;
     $("gear").hidden = !$("settings").hidden || !shown.includes("settings");
     $("lang").value = set.lang;
     options($("auto_stop"), s.autoStopChoices, v => v === "0" ? "Off" : v + " s", set.auto_stop);
-    $("after_stop").value = set.after_stop;
+    afterStop(set);
     options($("beam"), s.beamChoices, beamLabel, set.beam);
     for (const box of $("buttons").querySelectorAll("input")) box.checked = shown.includes(box.value);
     $("autostart").checked = set.autostart === "true";
     for (const b of document.querySelectorAll("[data-hotkey]")) {
       const waiting = s.recordingHotkey === b.dataset.hotkey;
-      b.className = waiting ? "key wait" : "key";
-      b.innerHTML = waiting ? "Press new keys... (Esc cancels)" : keys(set[b.dataset.hotkey]);
+      b.classList.toggle("wait", waiting);
+      b.innerHTML = waiting ? waitText(b.dataset.hotkey) : keys(set[b.dataset.hotkey]);
     }
   };
 
@@ -264,6 +314,10 @@
     send("set:buttons=" + on.join(","));
   });
   $("autostart").addEventListener("change", e => send("set:autostart=" + e.target.checked));
+  for (const box of document.querySelectorAll("[data-flag]")) {
+    box.addEventListener("change", () => send("set:" + box.dataset.flag + "=" + box.checked));
+  }
+  for (const b of $("after_stop").children) b.onclick = () => send("set:after_stop=" + b.dataset.value);
   for (const b of document.querySelectorAll("[data-hotkey]")) {
     b.onclick = () => send("record-hotkey:" + b.dataset.hotkey);
   }
@@ -274,7 +328,7 @@
     $("copyLabel").textContent = "Copied";
     setTimeout(() => { $("copyLabel").textContent = "Copy"; }, 1200);
   };
-  $("paste").onclick = () => send("paste");
+  $("cancel").onclick = () => send("cancel");
   $("close").onclick = () => send("close");
   $("gear").onclick = () => setView(true);
   $("back").onclick = () => setView(false);
@@ -282,7 +336,9 @@
   $("drag").addEventListener("mousedown", e => {
     if (e.button === 0 && !e.target.closest("button")) send("drag");
   });
-  document.addEventListener("keydown", e => { if (e.key === "Escape") send("close"); });
+  // Esc in the panel: cancel what runs, else hide. (While something runs the cancel key
+  // is also a global hotkey, so it works from other apps too.)
+  document.addEventListener("keydown", e => { if (e.key === "Escape") send(running ? "cancel" : "close"); });
   send("ready");
 </script>
 </body>

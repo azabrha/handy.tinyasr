@@ -17,6 +17,10 @@ pub const DEFAULT_PANEL_HOTKEY: &str = if cfg!(target_os = "macos") {
     "Ctrl+Shift+M"
 };
 
+/// The default key that cancels a recording. It is registered only while a recording or
+/// its transcription runs, so the key works as usual in other apps the rest of the time.
+pub const DEFAULT_CANCEL_HOTKEY: &str = "Esc";
+
 /// A hotkey from the settings file: letters, digits and '+' only, at most 40 characters.
 /// The app still checks that global-hotkey can parse it.
 fn valid_hotkey(value: &str) -> bool {
@@ -32,17 +36,85 @@ fn valid_hotkey(value: &str) -> bool {
 /// one modifier, so the hotkey does not block normal typing. Returns `None` for any other
 /// key, and for a modifier key alone.
 pub fn hotkey_from_vk(vk: u16, ctrl: bool, shift: bool, alt: bool, win: bool) -> Option<String> {
-    let key = match vk {
-        0x41..=0x5A => char::from(vk as u8).to_string(),
-        0x30..=0x39 => char::from(vk as u8).to_string(),
-        0x20 => "Space".to_string(),
-        0x70..=0x87 => format!("F{}", vk - 0x6F),
-        _ => return None,
-    };
+    let key = key_name(vk)?;
     let is_f_key = (0x70..=0x87).contains(&vk);
     if !(ctrl || shift || alt || win || is_f_key) {
         return None;
     }
+    Some(with_modifiers(ctrl, shift, alt, win, &key))
+}
+
+/// Builds the name of the keys pressed after a paste (`press_keys`), from Windows
+/// virtual-key codes. Like `hotkey_from_vk`, but Enter and Tab are allowed too, and no
+/// key needs a modifier: these keys are pressed once, they are not a global hotkey.
+pub fn press_from_vk(vk: u16, ctrl: bool, shift: bool, alt: bool, win: bool) -> Option<String> {
+    let key = match vk {
+        0x0D => "Enter".to_string(),
+        0x09 => "Tab".to_string(),
+        _ => key_name(vk)?,
+    };
+    Some(with_modifiers(ctrl, shift, alt, win, &key))
+}
+
+/// Builds the name of the cancel key from Windows virtual-key codes. Like `press_from_vk`
+/// (a key alone is allowed: it is registered only while recording), and Esc is allowed too.
+pub fn cancel_from_vk(vk: u16, ctrl: bool, shift: bool, alt: bool, win: bool) -> Option<String> {
+    match vk {
+        0x1B => Some(with_modifiers(ctrl, shift, alt, win, "Esc")),
+        _ => press_from_vk(vk, ctrl, shift, alt, win),
+    }
+}
+
+/// The Windows virtual-key codes of a `press_keys` name: the modifiers first, the key last.
+/// "Ctrl+Enter" -> [0x11, 0x0D]. `None` for an unknown name.
+pub fn vks_from_keys(name: &str) -> Option<Vec<u16>> {
+    let mut parts: Vec<&str> = name.split('+').collect();
+    let key = parts.pop()?;
+    let mut vks = Vec::new();
+    for part in parts {
+        let vk = match part {
+            "Ctrl" => 0x11,
+            "Shift" => 0x10,
+            "Alt" => 0x12,
+            "Super" => 0x5B,
+            _ => return None,
+        };
+        if vks.contains(&vk) {
+            return None;
+        }
+        vks.push(vk);
+    }
+    let vk = match key {
+        "Enter" => 0x0D,
+        "Tab" => 0x09,
+        "Space" => 0x20,
+        k if k.len() == 1
+            && k.bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()) =>
+        {
+            k.as_bytes()[0] as u16
+        }
+        k => match k.strip_prefix('F').and_then(|n| n.parse::<u16>().ok()) {
+            Some(n @ 1..=24) if !k.starts_with("F0") => 0x6F + n,
+            _ => return None,
+        },
+    };
+    vks.push(vk);
+    Some(vks)
+}
+
+/// A-Z, 0-9, Space and F1-F24; `None` for any other key.
+fn key_name(vk: u16) -> Option<String> {
+    Some(match vk {
+        0x41..=0x5A | 0x30..=0x39 => char::from(vk as u8).to_string(),
+        0x20 => "Space".to_string(),
+        0x70..=0x87 => format!("F{}", vk - 0x6F),
+        _ => return None,
+    })
+}
+
+/// "Ctrl+Shift+" (in this order, only the ones that are on) and then `key`.
+fn with_modifiers(ctrl: bool, shift: bool, alt: bool, win: bool, key: &str) -> String {
     let mut name = String::new();
     for (on, part) in [
         (ctrl, "Ctrl+"),
@@ -54,14 +126,15 @@ pub fn hotkey_from_vk(vk: u16, ctrl: bool, shift: bool, alt: bool, win: bool) ->
             name.push_str(part);
         }
     }
-    name.push_str(&key);
-    Some(name)
+    name.push_str(key);
+    name
 }
 
 /// What happens to the text after a recording.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AfterStop {
-    /// Paste into the focused app (the clipboard gets its old text back).
+    /// Paste into the focused app. The clipboard gets its old text back, unless
+    /// `keep_clipboard` is on.
     Paste,
     /// Put the text on the clipboard only.
     Copy,
@@ -82,10 +155,20 @@ pub struct Settings {
     pub hotkey: String,
     /// Hides or shows the panel. Never the same as `hotkey`.
     pub panel_hotkey: String,
+    /// Cancels the recording or its transcription. Never the same as the other two.
+    pub cancel_hotkey: String,
     pub autostart: bool,
     /// Seconds of silence after speech that stop the recording; 0 is off.
     pub auto_stop: u32,
     pub after_stop: AfterStop,
+    /// Paste: leave the text on the clipboard after the paste.
+    pub keep_clipboard: bool,
+    /// Paste: press `press_keys` after the paste (for example Enter to send a message).
+    pub press_after_paste: bool,
+    /// Keys in the `press_from_vk` form, for example "Enter" or "Ctrl+Enter".
+    pub press_keys: String,
+    /// Paste or Copy: hide the panel when the text is out.
+    pub hide_panel: bool,
     pub buttons: Buttons,
     /// tinyasr beam width, one of BEAM_CHOICES.
     pub beam: usize,
@@ -97,9 +180,14 @@ impl Default for Settings {
             lang: LangChoice::Auto,
             hotkey: DEFAULT_HOTKEY.to_string(),
             panel_hotkey: DEFAULT_PANEL_HOTKEY.to_string(),
+            cancel_hotkey: DEFAULT_CANCEL_HOTKEY.to_string(),
             autostart: false,
             auto_stop: 0,
             after_stop: AfterStop::Paste,
+            keep_clipboard: false,
+            press_after_paste: false,
+            press_keys: "Enter".to_string(),
+            hide_panel: false,
             buttons: Buttons::default(),
             beam: tinyasr::DEFAULT_BEAM,
         }
@@ -122,43 +210,69 @@ impl Settings {
 
     /// Sets one value from its text form, as in the settings file and the panel:
     /// `lang=auto|fa|en`, `hotkey=<Mod+Key>` (for example `Ctrl+Shift+B`),
-    /// `panel_hotkey=<Mod+Key>` (not the same as `hotkey`),
+    /// `panel_hotkey=<Mod+Key>`, `cancel_hotkey=<keys>` (the three hotkeys all differ),
     /// `autostart=true|false`, `auto_stop=<one of AUTO_STOP_CHOICES>`,
-    /// `after_stop=paste|copy|show`, `buttons=<comma list of record,copy,paste,settings>`,
+    /// `after_stop=paste|copy|show`, `keep_clipboard=true|false`,
+    /// `press_after_paste=true|false`, `press_keys=<keys>` (see `vks_from_keys`),
+    /// `hide_panel=true|false`, `buttons=<comma list of record,copy,paste,settings>`,
     /// `beam=<one of BEAM_CHOICES>`.
     /// Returns false (and changes nothing) for an unknown key or a bad value.
     pub fn apply(&mut self, key: &str, value: &str) -> bool {
+        self.try_apply(key, value).is_some()
+    }
+
+    fn try_apply(&mut self, key: &str, value: &str) -> Option<()> {
         match (key, value) {
             ("lang", "auto") => self.lang = LangChoice::Auto,
             ("lang", "fa") => self.lang = LangChoice::Fixed(Lang::Fa),
             ("lang", "en") => self.lang = LangChoice::Fixed(Lang::En),
             // Two actions on one key cannot both be registered.
-            ("hotkey", v) if valid_hotkey(v) && v != self.panel_hotkey => {
-                self.hotkey = v.to_string()
-            }
-            ("panel_hotkey", v) if valid_hotkey(v) && v != self.hotkey => {
-                self.panel_hotkey = v.to_string()
+            ("hotkey" | "panel_hotkey" | "cancel_hotkey", v)
+                if valid_hotkey(v) && !self.other_hotkeys(key).contains(&v) =>
+            {
+                *self.hotkey_mut(key)? = v.to_string()
             }
             ("autostart", "true") => self.autostart = true,
             ("autostart", "false") => self.autostart = false,
-            ("auto_stop", v) => match AUTO_STOP_CHOICES.iter().find(|n| n.to_string() == v) {
-                Some(&n) => self.auto_stop = n,
-                None => return false,
-            },
+            ("auto_stop", v) => {
+                self.auto_stop = *AUTO_STOP_CHOICES.iter().find(|n| n.to_string() == v)?
+            }
             ("after_stop", "paste") => self.after_stop = AfterStop::Paste,
             ("after_stop", "copy") => self.after_stop = AfterStop::Copy,
             ("after_stop", "show") => self.after_stop = AfterStop::Show,
-            ("beam", v) => match BEAM_CHOICES.iter().find(|n| n.to_string() == v) {
-                Some(&n) => self.beam = n,
-                None => return false,
-            },
-            ("buttons", v) => match Buttons::parse(v) {
-                Some(b) => self.buttons = b,
-                None => return false,
-            },
-            _ => return false,
+            ("keep_clipboard", v) => self.keep_clipboard = bool_value(v)?,
+            ("press_after_paste", v) => self.press_after_paste = bool_value(v)?,
+            ("hide_panel", v) => self.hide_panel = bool_value(v)?,
+            ("press_keys", v) if valid_hotkey(v) && vks_from_keys(v).is_some() => {
+                self.press_keys = v.to_string()
+            }
+            ("beam", v) => self.beam = *BEAM_CHOICES.iter().find(|n| n.to_string() == v)?,
+            ("buttons", v) => self.buttons = Buttons::parse(v)?,
+            _ => return None,
         }
-        true
+        Some(())
+    }
+
+    /// The two hotkeys that are not `key`.
+    fn other_hotkeys(&self, key: &str) -> Vec<&str> {
+        [
+            ("hotkey", &self.hotkey),
+            ("panel_hotkey", &self.panel_hotkey),
+            ("cancel_hotkey", &self.cancel_hotkey),
+        ]
+        .into_iter()
+        .filter(|(k, _)| *k != key)
+        .map(|(_, v)| v.as_str())
+        .collect()
+    }
+
+    fn hotkey_mut(&mut self, key: &str) -> Option<&mut String> {
+        match key {
+            "hotkey" => Some(&mut self.hotkey),
+            "panel_hotkey" => Some(&mut self.panel_hotkey),
+            "cancel_hotkey" => Some(&mut self.cancel_hotkey),
+            _ => None,
+        }
     }
 
     /// Every value in its text form, in file order.
@@ -177,9 +291,14 @@ impl Settings {
             ("lang", lang.to_string()),
             ("hotkey", self.hotkey.clone()),
             ("panel_hotkey", self.panel_hotkey.clone()),
+            ("cancel_hotkey", self.cancel_hotkey.clone()),
             ("autostart", self.autostart.to_string()),
             ("auto_stop", self.auto_stop.to_string()),
             ("after_stop", after_stop.to_string()),
+            ("keep_clipboard", self.keep_clipboard.to_string()),
+            ("press_after_paste", self.press_after_paste.to_string()),
+            ("press_keys", self.press_keys.clone()),
+            ("hide_panel", self.hide_panel.to_string()),
             ("buttons", self.buttons.to_text()),
             ("beam", self.beam.to_string()),
         ]
@@ -200,12 +319,20 @@ impl Settings {
     }
 }
 
+/// "true" or "false" only.
+fn bool_value(v: &str) -> Option<bool> {
+    match v {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
+}
+
 /// Which optional buttons the panel shows (Close is always there).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Buttons {
     pub record: bool,
     pub copy: bool,
-    pub paste: bool,
     pub settings: bool,
 }
 
@@ -214,31 +341,34 @@ impl Default for Buttons {
         Buttons {
             record: true,
             copy: true,
-            paste: true,
             settings: true,
         }
     }
 }
 
 impl Buttons {
-    const NAMES: [&str; 4] = ["record", "copy", "paste", "settings"];
+    const NAMES: [&str; 3] = ["record", "copy", "settings"];
 
-    fn flags(&self) -> [bool; 4] {
-        [self.record, self.copy, self.paste, self.settings]
+    fn flags(&self) -> [bool; 3] {
+        [self.record, self.copy, self.settings]
     }
 
-    /// "record,paste" -> those two on. An empty text turns all off. An unknown name is an error.
+    /// "record,copy" -> those two on. An empty text turns all off. An unknown name is an error.
     fn parse(text: &str) -> Option<Buttons> {
-        let mut on = [false; 4];
-        for name in text.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+        let mut on = [false; 3];
+        // "paste" was a button in older versions; files that still have it stay valid.
+        for name in text
+            .split(',')
+            .map(str::trim)
+            .filter(|n| !n.is_empty() && *n != "paste")
+        {
             let i = Self::NAMES.iter().position(|n| *n == name)?;
             on[i] = true;
         }
         Some(Buttons {
             record: on[0],
             copy: on[1],
-            paste: on[2],
-            settings: on[3],
+            settings: on[2],
         })
     }
 
@@ -274,14 +404,18 @@ mod tests {
             lang: LangChoice::Fixed(Lang::En),
             hotkey: "F9".to_string(),
             panel_hotkey: "F10".to_string(),
+            cancel_hotkey: "Ctrl+Q".to_string(),
             autostart: true,
             auto_stop: 5,
             beam: 2,
             after_stop: AfterStop::Copy,
+            keep_clipboard: true,
+            press_after_paste: true,
+            press_keys: "Ctrl+Shift+Enter".to_string(),
+            hide_panel: true,
             buttons: Buttons {
                 record: true,
                 copy: false,
-                paste: true,
                 settings: false,
             },
         };
@@ -291,14 +425,18 @@ mod tests {
             lang: LangChoice::Fixed(Lang::Fa),
             hotkey: "Ctrl+Alt+K".to_string(),
             panel_hotkey: "Ctrl+Alt+Super+H".to_string(),
+            cancel_hotkey: "Esc".to_string(),
             autostart: false,
             auto_stop: 1,
             beam: 1,
             after_stop: AfterStop::Show,
+            keep_clipboard: false,
+            press_after_paste: false,
+            press_keys: "Tab".to_string(),
+            hide_panel: false,
             buttons: Buttons {
                 record: false,
                 copy: false,
-                paste: false,
                 settings: false,
             },
         };
@@ -405,11 +543,77 @@ mod tests {
     }
 
     #[test]
+    fn press_keys_from_vk_and_back() {
+        // Enter and Tab alone are allowed here, unlike for a global hotkey.
+        for (vk, ctrl, shift, name) in [
+            (0x0D, false, false, "Enter"),
+            (0x0D, true, false, "Ctrl+Enter"),
+            (0x0D, false, true, "Shift+Enter"),
+            (0x09, false, false, "Tab"),
+            (0x41, false, false, "A"),
+            (0x31, true, true, "Ctrl+Shift+1"),
+            (0x20, false, false, "Space"),
+            (0x7B, false, false, "F12"),
+        ] {
+            let got = press_from_vk(vk, ctrl, shift, false, false);
+            assert_eq!(got.as_deref(), Some(name), "{vk:#x}");
+            // The name maps back to the same key, after its modifiers.
+            let vks = vks_from_keys(name).unwrap();
+            assert_eq!(vks.last(), Some(&vk), "{name}");
+            assert_eq!(vks.len(), 1 + ctrl as usize + shift as usize, "{name}");
+        }
+        assert_eq!(
+            vks_from_keys("Ctrl+Shift+Alt+Super+F24"),
+            Some(vec![0x11, 0x10, 0x12, 0x5B, 0x87])
+        );
+        assert_eq!(hotkey_from_vk(0x0D, true, false, false, false), None);
+        for bad in [
+            "",
+            "+",
+            "Ctrl+",
+            "Hyper+A",
+            "Ctrl+Ctrl+A",
+            "F0",
+            "F01",
+            "F25",
+            "Esc",
+            "ab",
+        ] {
+            assert_eq!(vks_from_keys(bad), None, "{bad:?}");
+        }
+        // Modifier keys alone and unknown keys give no name.
+        for vk in [0x10, 0x11, 0x12, 0x5B, 0x1B, 0x88] {
+            assert_eq!(
+                press_from_vk(vk, true, false, false, false),
+                None,
+                "{vk:#x}"
+            );
+        }
+    }
+
+    #[test]
     fn default_hotkeys_are_valid() {
-        for h in [DEFAULT_HOTKEY, DEFAULT_PANEL_HOTKEY] {
+        let all = [DEFAULT_HOTKEY, DEFAULT_PANEL_HOTKEY, DEFAULT_CANCEL_HOTKEY];
+        for h in all {
             assert!(valid_hotkey(h), "{h}");
         }
-        assert_ne!(DEFAULT_HOTKEY, DEFAULT_PANEL_HOTKEY);
+        assert!(all[0] != all[1] && all[1] != all[2] && all[0] != all[2]);
+        // Esc is allowed only as the cancel key; the other keys as for press_keys.
+        assert_eq!(
+            cancel_from_vk(0x1B, false, false, false, false).as_deref(),
+            Some("Esc")
+        );
+        assert_eq!(
+            cancel_from_vk(0x1B, true, false, false, false).as_deref(),
+            Some("Ctrl+Esc")
+        );
+        assert_eq!(
+            cancel_from_vk(0x0D, false, false, false, false).as_deref(),
+            Some("Enter")
+        );
+        assert_eq!(cancel_from_vk(0x11, true, false, false, false), None);
+        assert_eq!(press_from_vk(0x1B, false, false, false, false), None);
+        assert_eq!(hotkey_from_vk(0x1B, true, false, false, false), None);
         // Every name the recorder makes is also valid in the settings file.
         let name = hotkey_from_vk(0x87, true, true, true, true).unwrap();
         assert!(valid_hotkey(&name), "{name}");
@@ -421,13 +625,22 @@ mod tests {
         assert!(s.apply("lang", "fa"));
         assert!(s.apply("auto_stop", "2"));
         assert!(s.apply("after_stop", "copy"));
-        assert!(s.apply("buttons", "paste, record"));
+        assert!(s.apply("buttons", "copy, record"));
         assert!(s.apply("autostart", "true"));
         assert!(s.apply("hotkey", "Ctrl+Alt+K"));
         assert!(s.apply("panel_hotkey", "F10"));
+        assert!(s.apply("cancel_hotkey", "F11"));
+        assert!(s.apply("keep_clipboard", "true"));
+        assert!(s.apply("press_after_paste", "true"));
+        assert!(s.apply("press_keys", "Ctrl+Enter"));
+        assert!(s.apply("hide_panel", "true"));
         assert!(s.apply("beam", "2"));
         let good = s.clone();
-        assert_eq!(s.buttons.to_text(), "record,paste");
+        assert_eq!(s.buttons.to_text(), "record,copy");
+        // An old file with the removed Paste button still loads.
+        let mut old = s.clone();
+        assert!(old.apply("buttons", "record,copy,paste,settings"));
+        assert_eq!(old.buttons.to_text(), "record,copy,settings");
         // Bad values and unknown keys change nothing.
         for (key, value) in [
             ("lang", "de"),
@@ -440,9 +653,23 @@ mod tests {
             // One key cannot have both actions.
             ("panel_hotkey", "Ctrl+Alt+K"),
             ("hotkey", "F10"),
+            ("cancel_hotkey", "F10"),
+            ("cancel_hotkey", "Ctrl+Alt+K"),
+            ("hotkey", "F11"),
+            ("panel_hotkey", "F11"),
+            ("cancel_hotkey", "Esc+"),
             ("beam", "3"),
             ("beam", "0"),
             ("beam", "8"),
+            ("keep_clipboard", "yes"),
+            ("press_after_paste", "1"),
+            ("hide_panel", ""),
+            ("press_keys", ""),
+            ("press_keys", "Enter+Ctrl"),
+            ("press_keys", "Ctrl+Ctrl+A"),
+            ("press_keys", "Esc"),
+            ("press_keys", "F25"),
+            ("press_keys", "a"),
             ("volume", "3"),
         ] {
             assert!(!s.apply(key, value), "{key}={value}");
@@ -450,7 +677,7 @@ mod tests {
         }
         // An empty button list is valid: all optional buttons are hidden.
         assert!(s.apply("buttons", ""));
-        assert_eq!(s.buttons.flags(), [false; 4]);
+        assert_eq!(s.buttons.flags(), [false; 3]);
         // Every value written by pairs() is read back by apply().
         for (key, value) in good.pairs() {
             assert!(s.apply(key, &value), "{key}={value}");

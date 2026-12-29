@@ -12,6 +12,8 @@ pub enum Event {
     Stop { samples: usize },
     /// The engine finished (with or without text).
     Done,
+    /// Esc or the Cancel button: drop the recording or the text being made; nothing is pasted.
+    Cancel,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,6 +22,10 @@ pub enum Action {
     StartRecording,
     StopAndTranscribe,
     DropRecording,
+    /// Stop the microphone and drop the audio (Cancel while recording).
+    CancelRecording,
+    /// Ignore the result of the job that runs (Cancel while transcribing).
+    CancelTranscription,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,6 +37,7 @@ enum State {
 }
 
 /// Idle -> Recording (toggle) -> Transcribing (toggle or stop) -> Idle (done).
+/// Cancel goes back to Idle from Recording and from Transcribing.
 #[derive(Default)]
 pub struct Flow {
     state: State,
@@ -49,6 +56,8 @@ impl Flow {
                 (State::Transcribing, Action::StopAndTranscribe)
             }
             (State::Transcribing, Event::Done) => (State::Idle, Action::None),
+            (State::Recording, Event::Cancel) => (State::Idle, Action::CancelRecording),
+            (State::Transcribing, Event::Cancel) => (State::Idle, Action::CancelTranscription),
             (s, _) => (s, Action::None),
         };
         self.state = state;
@@ -121,6 +130,25 @@ mod tests {
         assert_eq!(f.on(START), Action::None);
         assert_eq!(f.on(LONG), Action::None);
         assert_eq!(f.on(STOP_LONG), Action::None);
+        assert_eq!(f.on(Event::Done), Action::None);
+        assert_eq!(f.on(START), Action::StartRecording);
+    }
+
+    #[test]
+    fn flow_cancel() {
+        let mut f = Flow::default();
+        // Nothing to cancel while idle.
+        assert_eq!(f.on(Event::Cancel), Action::None);
+        assert_eq!(f.on(START), Action::StartRecording);
+        assert_eq!(f.on(Event::Cancel), Action::CancelRecording);
+        assert!(!f.recording() && !f.busy());
+        // A second Cancel does nothing; the next press starts a new recording.
+        assert_eq!(f.on(Event::Cancel), Action::None);
+        assert_eq!(f.on(START), Action::StartRecording);
+        assert_eq!(f.on(STOP_LONG), Action::StopAndTranscribe);
+        assert_eq!(f.on(Event::Cancel), Action::CancelTranscription);
+        assert!(!f.recording() && !f.busy());
+        // The late Done of the cancelled job changes nothing.
         assert_eq!(f.on(Event::Done), Action::None);
         assert_eq!(f.on(START), Action::StartRecording);
     }

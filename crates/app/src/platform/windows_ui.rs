@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::ptr::null_mut;
 use std::rc::Rc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicPtr, AtomicU8, Ordering};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
@@ -247,12 +247,23 @@ unsafe fn resize(window: HWND, width: i32, height: i32) {
 
 /// The keyboard hook while a new hotkey is recorded; null when none runs.
 static HOOK: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
+/// What the recorder records: 0 a global hotkey, 1 the keys pressed after a paste,
+/// 2 the cancel key (Esc is then a key, not "stop recording").
+static MODE: AtomicU8 = AtomicU8::new(0);
 /// `Some(Some(name))` for a recorded hotkey, `Some(None)` when Esc cancelled.
 static RECORDED: Mutex<Option<Option<String>>> = Mutex::new(None);
 
 /// Starts to record the next key combination. The result comes from `recorded_hotkey`.
 /// The hook runs on this thread, so the message loop must run (it does in `run_loop`).
-pub fn record_hotkey() -> Result<(), String> {
+/// `key` is the setting that gets the keys: `hotkey`, `panel_hotkey`, `cancel_hotkey` or
+/// `press_keys`.
+pub fn record_hotkey(key: &str) -> Result<(), String> {
+    let mode = match key {
+        "press_keys" => 1,
+        "cancel_hotkey" => 2,
+        _ => 0,
+    };
+    MODE.store(mode, Ordering::Relaxed);
     if !HOOK.load(Ordering::Relaxed).is_null() {
         return Ok(());
     }
@@ -284,10 +295,16 @@ unsafe extern "system" fn record_proc(code: i32, wparam: WPARAM, lparam: LPARAM)
     if code == HC_ACTION as i32 && key_down {
         let vk = unsafe { (*(lparam as *const KBDLLHOOKSTRUCT)).vkCode } as u16;
         let down = |vk: u16| unsafe { GetAsyncKeyState(vk as i32) } < 0;
-        let result = if vk == VK_ESCAPE {
+        let mode = MODE.load(Ordering::Relaxed);
+        let result = if vk == VK_ESCAPE && mode != 2 {
             Some(None)
         } else {
-            tinydict_core::settings::hotkey_from_vk(
+            let name = match mode {
+                1 => tinydict_core::settings::press_from_vk,
+                2 => tinydict_core::settings::cancel_from_vk,
+                _ => tinydict_core::settings::hotkey_from_vk,
+            };
+            name(
                 vk,
                 down(VK_CONTROL),
                 down(VK_SHIFT),

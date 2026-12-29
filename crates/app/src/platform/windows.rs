@@ -196,7 +196,10 @@ fn clipboard_error(e: arboard::Error) -> String {
     format!("clipboard: {e}")
 }
 
-pub fn paste(text: &str) -> Result<(), String> {
+/// Pastes `text` into the app the user works in, then presses `press` (virtual-key codes:
+/// modifiers first, the key last; empty for none). The clipboard gets its old text back
+/// unless `keep_clipboard` is true.
+pub fn paste(text: &str, keep_clipboard: bool, press: &[u16]) -> Result<(), String> {
     let mut clipboard = arboard::Clipboard::new().map_err(clipboard_error)?;
     // shortcut: only text is restored; an image on the clipboard is lost.
     let old = clipboard.get_text().ok();
@@ -229,26 +232,45 @@ pub fn paste(text: &str) -> Result<(), String> {
         input.Anonymous.ki.dwFlags = flags;
         input
     };
-    let inputs = [
+    let send = |inputs: &[INPUT]| {
+        let sent = unsafe {
+            SendInput(
+                inputs.len() as u32,
+                inputs.as_ptr(),
+                size_of::<INPUT>() as i32,
+            )
+        };
+        sent as usize == inputs.len()
+    };
+    let pasted = send(&[
         key(VK_CONTROL, 0),
         key(VK_V, 0),
         key(VK_V, KEYEVENTF_KEYUP),
         key(VK_CONTROL, KEYEVENTF_KEYUP),
-    ];
-    let sent = unsafe {
-        SendInput(
-            inputs.len() as u32,
-            inputs.as_ptr(),
-            size_of::<INPUT>() as i32,
-        )
-    };
+    ]);
+    let mut pressed = true;
+    if pasted && !press.is_empty() {
+        // Some apps paste a moment after Ctrl+V; a key that comes first (Enter) would send
+        // an empty message.
+        thread::sleep(Duration::from_millis(100));
+        // All keys down in order, then up in the reverse order.
+        let inputs: Vec<INPUT> = press
+            .iter()
+            .map(|&vk| key(vk, 0))
+            .chain(press.iter().rev().map(|&vk| key(vk, KEYEVENTF_KEYUP)))
+            .collect();
+        pressed = send(&inputs);
+    }
     // The target app reads the clipboard after it gets the keys, so wait before the restore.
     thread::sleep(Duration::from_millis(200));
-    if let Some(old) = old {
+    if let (Some(old), false) = (old, keep_clipboard) {
         let _ = clipboard.set_text(old);
     }
-    if sent as usize != inputs.len() {
+    if !pasted {
         return Err("cannot send Ctrl+V (SendInput was blocked); the text is not pasted".into());
+    }
+    if !pressed {
+        return Err("the text is pasted, but the keys after it could not be sent".into());
     }
     Ok(())
 }

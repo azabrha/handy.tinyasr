@@ -120,7 +120,7 @@ impl Panel {
     pub fn track_focus(&self) {}
 }
 
-pub fn record_hotkey() -> Result<(), String> {
+pub fn record_hotkey(_key: &str) -> Result<(), String> {
     Err("recording a hotkey is not supported on macOS yet; choose one in the menu".into())
 }
 
@@ -132,7 +132,9 @@ fn lock(samples: &Mutex<Vec<f32>>) -> std::sync::MutexGuard<'_, Vec<f32>> {
     samples.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub fn paste(text: &str) -> Result<(), String> {
+/// See the Windows `paste`. shortcut: `press` (keys after the paste) is not sent on macOS
+/// yet; add it with CGEvent key codes when the macOS build is back.
+pub fn paste(text: &str, keep_clipboard: bool, _press: &[u16]) -> Result<(), String> {
     let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
     let old = clipboard.get_text().ok();
     clipboard.set_text(text).map_err(|e| e.to_string())?;
@@ -147,6 +149,7 @@ pub fn paste(text: &str) -> Result<(), String> {
     std::thread::sleep(Duration::from_millis(200));
     // Restore only if the clipboard still holds our text, so a newer copy is kept.
     if let Some(old) = old
+        && !keep_clipboard
         && clipboard.get_text().ok().as_deref() == Some(text)
     {
         let _ = clipboard.set_text(old);

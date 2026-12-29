@@ -14,7 +14,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tinydict_core::engine::{Engine, LangChoice};
 use tinydict_core::flow::{Action, Event, Flow, MIN_SAMPLES};
 use tinydict_core::history::History;
-use tinydict_core::settings::{AfterStop, DEFAULT_HOTKEY, DEFAULT_PANEL_HOTKEY, Settings};
+use tinydict_core::settings::{
+    AfterStop, DEFAULT_CANCEL_HOTKEY, DEFAULT_HOTKEY, DEFAULT_PANEL_HOTKEY, Settings, vks_from_keys,
+};
 use tinydict_core::silence::Silence;
 use tinydict_core::ui::{Command, State};
 use tray::{Click, Tray};
@@ -80,6 +82,9 @@ struct App {
     hotkey: HotKey,
     /// Hides or shows the panel.
     panel_hotkey: HotKey,
+    /// Cancels; registered only while a recording or its transcription runs.
+    cancel_hotkey: HotKey,
+    cancel_registered: bool,
     settings: Settings,
     config: PathBuf,
     history: History,
@@ -91,10 +96,12 @@ struct App {
     status: String,
     error: bool,
     text: String,
-    /// The setting that waits for new keys (`hotkey` or `panel_hotkey`); empty when none.
+    /// The setting that waits for new keys (see `ui::State::recording_hotkey`); empty when none.
     recording_hotkey: String,
     dirty: bool,
     live_pending: bool,
+    /// Final results still to come from cancelled jobs; they are dropped.
+    discard: usize,
     live_at: Instant,
     /// Silence at the end of the recording, for auto stop.
     silence: Silence,
@@ -108,6 +115,7 @@ impl App {
         let mut settings = Settings::load(&config);
         let hotkey = parse_or_default(&mut settings.hotkey, DEFAULT_HOTKEY)?;
         let panel_hotkey = parse_or_default(&mut settings.panel_hotkey, DEFAULT_PANEL_HOTKEY)?;
+        let cancel_hotkey = parse_or_default(&mut settings.cancel_hotkey, DEFAULT_CANCEL_HOTKEY)?;
         // Rewrites a missing or broken file with valid values.
         save(&settings, &config);
         let tray = Tray::new(&settings)?;
@@ -122,6 +130,8 @@ impl App {
             hotkeys,
             hotkey,
             panel_hotkey,
+            cancel_hotkey,
+            cancel_registered: false,
             settings,
             config,
             history: History::default(),
@@ -135,6 +145,7 @@ impl App {
             recording_hotkey: String::new(),
             dirty: true,
             live_pending: false,
+            discard: 0,
             live_at: Instant::now(),
             silence: Silence::default(),
             silence_len: 0,
@@ -192,12 +203,17 @@ impl App {
                 self.on_flow(Event::Toggle { samples });
             } else if e.id == self.panel_hotkey.id() {
                 self.panel.toggle();
+            } else if e.id == self.cancel_hotkey.id() {
+                self.on_flow(Event::Cancel);
             }
         }
         match platform::recorded_hotkey() {
             Some(Some(name)) => {
                 let key = std::mem::take(&mut self.recording_hotkey);
-                self.set_hotkey(&key, name);
+                self.set(&key, &name);
+                if key == "press_keys" {
+                    self.status(&format!("After the paste: {name}"));
+                }
             }
             Some(None) => {
                 self.recording_hotkey.clear();
@@ -223,6 +239,7 @@ impl App {
                 None => {}
             }
         }
+        self.sync_cancel_hotkey();
         if self.dirty {
             self.dirty = false;
             let state = State {
@@ -246,16 +263,12 @@ impl App {
                 self.on_flow(Event::Toggle { samples });
             }
             Command::Copy => copy(&self.text),
-            Command::Paste => {
-                if let Err(e) = platform::paste(&self.text) {
-                    self.error(&format!("paste failed: {e}"));
-                }
-            }
             Command::Close => self.panel.hide(),
-            Command::RecordHotkey(key) => match platform::record_hotkey() {
+            Command::Cancel => self.on_flow(Event::Cancel),
+            Command::RecordHotkey(key) => match platform::record_hotkey(&key) {
                 Ok(()) => {
                     self.recording_hotkey = key;
-                    self.status("Press the new hotkey now (Esc cancels).");
+                    self.status("Press the new keys now (Esc cancels).");
                 }
                 Err(e) => self.error(&e),
             },
@@ -269,7 +282,9 @@ impl App {
     fn set(&mut self, key: &str, value: &str) {
         match key {
             // These need the OS too, so they are applied only when the OS call works.
-            "hotkey" | "panel_hotkey" => return self.set_hotkey(key, value.to_string()),
+            "hotkey" | "panel_hotkey" | "cancel_hotkey" => {
+                return self.set_hotkey(key, value.to_string());
+            }
             "autostart" => {
                 let on = value == "true";
                 if let Err(e) = platform::set_autostart(on) {
@@ -330,6 +345,16 @@ impl App {
                 drop(self.mic.take().map(platform::Mic::stop));
                 self.status("Too short, nothing to transcribe.");
             }
+            Action::CancelRecording => {
+                drop(self.mic.take().map(platform::Mic::stop));
+                self.set_text("");
+                self.status("Cancelled.");
+            }
+            Action::CancelTranscription => {
+                // The engine cannot stop a job; its result is dropped when it comes.
+                self.discard += 1;
+                self.status("Cancelled.");
+            }
             Action::None => {}
         }
     }
@@ -378,20 +403,40 @@ impl App {
             }
             return;
         }
+        if self.discard > 0 {
+            self.discard -= 1;
+            return;
+        }
         self.flow.on(Event::Done);
         match done.result {
             Ok(text) if !text.is_empty() => {
                 self.set_text(&text);
-                match self.settings.after_stop {
-                    AfterStop::Paste => match platform::paste(&text) {
-                        Ok(()) => self.status("Pasted."),
-                        Err(e) => self.error(&format!("paste failed: {e}. Use Copy.")),
-                    },
+                let s = &self.settings;
+                let out = match s.after_stop {
+                    AfterStop::Paste => {
+                        let press = match s.press_after_paste {
+                            true => vks_from_keys(&s.press_keys).unwrap_or_default(),
+                            false => Vec::new(),
+                        };
+                        platform::paste(&text, s.keep_clipboard, &press)
+                            .map(|()| "Pasted.")
+                            .map_err(|e| format!("paste failed: {e}. Use Copy."))
+                    }
                     AfterStop::Copy => {
                         copy(&text);
-                        self.status("Copied to the clipboard.");
+                        Ok("Copied to the clipboard.")
                     }
-                    AfterStop::Show => self.status("Done."),
+                    AfterStop::Show => Ok("Done."),
+                };
+                let hide = s.hide_panel && s.after_stop != AfterStop::Show;
+                match out {
+                    Ok(status) => {
+                        self.status(status);
+                        if hide {
+                            self.panel.hide();
+                        }
+                    }
+                    Err(e) => self.error(&e),
                 }
                 self.history.push(text);
                 self.tray.set_recent(self.history.items());
@@ -404,7 +449,27 @@ impl App {
         }
     }
 
-    /// Changes `key` (`hotkey` or `panel_hotkey`) to `name`, only if the OS accepts it.
+    /// Registers the cancel key while a recording or its transcription runs, and frees it
+    /// at all other times, so the key (Esc by default) works as usual in other apps.
+    fn sync_cancel_hotkey(&mut self) {
+        let want = self.flow.recording() || self.flow.busy();
+        if want == self.cancel_registered {
+            return;
+        }
+        self.cancel_registered = want;
+        if !want {
+            let _ = self.hotkeys.unregister(self.cancel_hotkey);
+        } else if let Err(e) = self.hotkeys.register(self.cancel_hotkey) {
+            // Not an error dialog: the Cancel button still works.
+            log(&format!(
+                "cannot register the cancel key {}: {e}",
+                self.settings.cancel_hotkey
+            ));
+        }
+    }
+
+    /// Changes `key` (`hotkey`, `panel_hotkey` or `cancel_hotkey`) to `name`, only if the OS
+    /// accepts it.
     fn set_hotkey(&mut self, key: &str, name: String) {
         let new = match name.parse::<HotKey>() {
             Ok(h) => h,
@@ -416,27 +481,28 @@ impl App {
                 "cannot use {name}: it is already in use or not valid"
             ));
         }
-        let old = if key == "hotkey" {
-            self.hotkey
-        } else {
-            self.panel_hotkey
+        let old = match key {
+            "hotkey" => self.hotkey,
+            "panel_hotkey" => self.panel_hotkey,
+            _ => self.cancel_hotkey,
         };
-        let _ = self.hotkeys.unregister(old);
-        match self.hotkeys.register(new) {
-            Ok(()) => {
-                self.settings.apply(key, &name);
-                if key == "hotkey" {
-                    self.hotkey = new;
-                } else {
-                    self.panel_hotkey = new;
-                }
-                self.status(&format!("New hotkey: {name}"));
-            }
-            Err(e) => {
+        // The cancel key is not registered while nothing runs: then only check the name.
+        let live = key != "cancel_hotkey" || self.cancel_registered;
+        if live {
+            let _ = self.hotkeys.unregister(old);
+            if let Err(e) = self.hotkeys.register(new) {
                 let _ = self.hotkeys.register(old);
                 self.error(&format!("cannot register the hotkey {name}: {e}"));
+                return self.saved();
             }
         }
+        self.settings.apply(key, &name);
+        match key {
+            "hotkey" => self.hotkey = new,
+            "panel_hotkey" => self.panel_hotkey = new,
+            _ => self.cancel_hotkey = new,
+        }
+        self.status(&format!("New hotkey: {name}"));
         self.saved();
     }
 

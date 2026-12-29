@@ -9,11 +9,12 @@ pub enum Command {
     /// Start a recording, or stop the one that runs (the Listen / Stop button).
     Record,
     Copy,
-    Paste,
-    /// Hide the panel (the "-" button and Esc).
+    /// Hide the panel (the "-" button, and Esc when nothing runs).
     Close,
-    /// Record the next key combination as the setting `hotkey` or `panel_hotkey`:
-    /// `record-hotkey:<key>`.
+    /// Drop the recording or the text being made (the Cancel button, and Esc while it runs).
+    Cancel,
+    /// Record the next key combination as the setting `hotkey`, `panel_hotkey`,
+    /// `cancel_hotkey` or `press_keys`: `record-hotkey:<key>`.
     RecordHotkey(String),
     /// The page has loaded and wants the state.
     Ready,
@@ -28,12 +29,14 @@ impl Command {
         Some(match text {
             "record" => Command::Record,
             "copy" => Command::Copy,
-            "paste" => Command::Paste,
             "close" => Command::Close,
+            "cancel" => Command::Cancel,
             "ready" => Command::Ready,
             "drag" => Command::Drag,
             "record-hotkey:hotkey" => Command::RecordHotkey("hotkey".into()),
             "record-hotkey:panel_hotkey" => Command::RecordHotkey("panel_hotkey".into()),
+            "record-hotkey:press_keys" => Command::RecordHotkey("press_keys".into()),
+            "record-hotkey:cancel_hotkey" => Command::RecordHotkey("cancel_hotkey".into()),
             _ => {
                 let (key, value) = text.strip_prefix("set:")?.split_once('=')?;
                 Command::Set(key.to_string(), value.to_string())
@@ -51,7 +54,8 @@ pub struct State<'a> {
     pub recording: bool,
     /// The engine works on the final text.
     pub busy: bool,
-    /// The setting (`hotkey` or `panel_hotkey`) that waits for new keys; empty when none.
+    /// The setting (`hotkey`, `panel_hotkey`, `cancel_hotkey` or `press_keys`) that waits
+    /// for new keys; empty when none.
     pub recording_hotkey: &'a str,
     pub settings: &'a Settings,
 }
@@ -118,8 +122,16 @@ mod tests {
     fn ui_command_parse() {
         assert_eq!(Command::parse("record"), Some(Command::Record));
         assert_eq!(Command::parse("copy"), Some(Command::Copy));
-        assert_eq!(Command::parse("paste"), Some(Command::Paste));
         assert_eq!(Command::parse("close"), Some(Command::Close));
+        assert_eq!(Command::parse("cancel"), Some(Command::Cancel));
+        assert_eq!(
+            Command::parse("record-hotkey:cancel_hotkey"),
+            Some(Command::RecordHotkey("cancel_hotkey".into()))
+        );
+        assert_eq!(
+            Command::parse("record-hotkey:press_keys"),
+            Some(Command::RecordHotkey("press_keys".into()))
+        );
         assert_eq!(
             Command::parse("record-hotkey:hotkey"),
             Some(Command::RecordHotkey("hotkey".into()))
@@ -148,6 +160,9 @@ mod tests {
             "record ",
             "record-hotkey",
             "record-hotkey:lang",
+            "Cancel",
+            // The Paste button is gone.
+            "paste",
         ] {
             assert_eq!(Command::parse(bad), None, "{bad:?}");
         }
@@ -183,9 +198,14 @@ mod tests {
             "\"busy\":false",
             "\"recordingHotkey\":\"panel_hotkey\"",
             "\"panel_hotkey\":\"Ctrl+Shift+M\"",
+            "\"keep_clipboard\":\"false\"",
+            "\"press_after_paste\":\"false\"",
+            "\"press_keys\":\"Enter\"",
+            "\"hide_panel\":\"false\"",
             "\"lang\":\"auto\"",
             "\"after_stop\":\"paste\"",
-            "\"buttons\":\"record,copy,paste,settings\"",
+            "\"buttons\":\"record,copy,settings\"",
+            "\"cancel_hotkey\":\"Esc\"",
             "\"autoStopChoices\":[\"0\",\"1\",\"2\",\"3\",\"5\"]",
             "\"beamChoices\":[\"1\",\"2\",\"4\"]",
             "\"beam\":\"4\"",

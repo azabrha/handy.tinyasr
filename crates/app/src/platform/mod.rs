@@ -9,8 +9,10 @@
 //!   buttons and the settings. `Panel::new(html)`, `show`, `hide`, `toggle`, `render(json)`,
 //!   `show_settings`, `commands() -> Vec<String>` (see `tinydict_core::ui::Command`) and
 //!   `track_focus`.
-//! - `record_hotkey()` and `recorded_hotkey()`: record the next key combination.
-//! - `paste(text: &str) -> Result<(), String>`: clipboard, Cmd/Ctrl+V, then the old text back.
+//! - `record_hotkey(key)` and `recorded_hotkey()`: record the next key combination for the
+//!   setting `key` (`press_keys` and `cancel_hotkey` also take Enter or a key alone).
+//! - `paste(text, keep_clipboard, press) -> Result<(), String>`: clipboard, Cmd/Ctrl+V, the keys
+//!   `press` (virtual-key codes), then the old text back unless `keep_clipboard`.
 //! - `models_dir() -> PathBuf`, `config_file() -> PathBuf`.
 //! - `set_autostart(on: bool) -> Result<(), String>`.
 
