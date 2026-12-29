@@ -20,6 +20,10 @@
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::*;
+#[cfg(target_os = "macos")]
+mod macos_ui;
+#[cfg(target_os = "macos")]
+pub use macos_ui::*;
 
 #[cfg(windows)]
 mod windows;

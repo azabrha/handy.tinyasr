@@ -13,6 +13,8 @@ global-hotkey = "0.11"
 arboard = { version = "3", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# The panel is the same HTML page, in WKWebView.
+wry = { version = "0.58", default-features = false }
 cpal = "0.18"
 block2 = "0.6"
 objc2 = "0.6"
@@ -21,13 +23,23 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
   "std",
   "block2",
   "NSDate",
+  "NSGeometry",
   "NSTimer",
 ] }
 objc2-app-kit = { version = "0.3", default-features = false, features = [
   "std",
+  "block2",
   "NSApplication",
+  "NSButton",
+  "NSControl",
+  "NSEvent",
+  "NSGraphics",
+  "NSPanel",
   "NSResponder",
   "NSRunningApplication",
+  "NSScreen",
+  "NSView",
+  "NSWindow",
 ] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = [
   "std",

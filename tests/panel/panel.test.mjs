@@ -242,7 +242,7 @@ test("Updates: every state has its text and button, and the button sends its act
     [{ state: "available", tag: "v1.0.13" }, "Version 1.0.13 is available", "You have 1.0.12.", "Update now", "update-now"],
     [{ state: "downloading", tag: "v1.0.13", detail: "3.5" }, "Downloading 1.0.13...", "3.5 MB", "Cancel", "update-cancel"],
     [{ state: "installing", tag: "v1.0.13" }, "Installing 1.0.13...", "tinydict closes and opens again in a moment.", "Restarting...", null],
-    [{ state: "needs-zip", tag: "v2.0.0" }, "Version 2.0.0 is available", null, "Open the page", "update-page"],
+    [{ state: "needs-zip", tag: "v2.0.0" }, "Version 2.0.0 is available", "Download it from the release page.", "Open the page", "update-page"],
     [{ state: "failed", detail: "no connection to GitHub" }, "Version 1.0.12", "no connection to GitHub", "Try again", "update-check"],
     [{ version: "dev" }, "Development build (no updates)", "Not checked yet.", "Check for updates", "update-check"],
   ];

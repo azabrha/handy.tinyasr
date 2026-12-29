@@ -156,7 +156,7 @@
   <div class="pane" id="general">
     <h3>General</h3>
     <div class="group">
-      <div class="row"><label for="autostart">Start at login<small>Run tinydict when you sign in to Windows.</small></label>
+      <div class="row"><label for="autostart">Start at login<small>Run tinydict when you sign in.</small></label>
         <input type="checkbox" class="switch" id="autostart"></div>
     </div>
     <h3>Updates</h3>
@@ -287,7 +287,7 @@
       available: ["Version " + v + " is available", "You have " + u.version + ".", "Update now", "update-now"],
       downloading: ["Downloading " + v + "...", u.detail + " MB", "Cancel", "update-cancel"],
       installing: ["Installing " + v + "...", "tinydict closes and opens again in a moment.", "Restarting...", ""],
-      "needs-zip": ["Version " + v + " is available", "It has new speech models: download the full zip from the release page.", "Open the page", "update-page"],
+      "needs-zip": ["Version " + v + " is available", "Download it from the release page.", "Open the page", "update-page"],
       failed: [mine, u.detail, "Try again", "update-check"],
     }[u.state];
     upAction = action;

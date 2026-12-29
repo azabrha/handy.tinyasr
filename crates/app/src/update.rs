@@ -82,6 +82,8 @@ pub fn check() -> Result<Check, String> {
 }
 
 /// A download that runs in the background.
+// macOS has no download yet (see `check`), so nothing makes one there.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub struct Download {
     pub child: Child,
     pub path: PathBuf,

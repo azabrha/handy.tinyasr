@@ -103,8 +103,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-15 is paused for now (no macOS build is shipped yet).
-        os: [windows-latest]
+        os: [windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 6
     steps:
@@ -184,10 +183,12 @@ jobs:
         run: |
           # gh instead of actions/download-artifact@v8: that action prints a Node Buffer() deprecation warning.
           gh run download "$GITHUB_RUN_ID" --name TinyDict-windows-x64
+          gh run download "$GITHUB_RUN_ID" --name TinyDict-macos-arm64
           # The app job built this version in (tools/next-version.sh).
           tag="v$(cat version.txt)"
           echo "== new: $tag"
           # gh uploads the assets to a draft first and makes the tag only when all is done,
           # so a failed upload leaves no tag behind.
           gh release create "$tag" TinyDict-windows-x64.zip tinydict-windows-x64.exe models.sha256 \
+            TinyDict-macos-arm64.zip \
             --target "$GITHUB_SHA" --title "$tag" --generate-notes

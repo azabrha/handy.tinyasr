@@ -1,4 +1,5 @@
 //! The macOS layer: AppKit event loop, cpal microphone, Cmd+V paste, LaunchAgent autostart.
+//! The panel and the hotkey recorder are in macos_ui.rs.
 
 use block2::RcBlock;
 use cpal::SampleFormat;
@@ -17,6 +18,15 @@ use tinydict_core::audio::{i16_to_f32, to_mono_16k};
 const LAUNCH_AGENT: &str = "Library/LaunchAgents/com.azabrha.tinydict.plist";
 /// `kVK_ANSI_V`: the physical V key, so the paste works with any keyboard layout.
 const KEY_V: u16 = 9;
+/// The Accessibility page of System Settings: posting keys to other apps needs this permission.
+const ACCESSIBILITY_PANE: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
+
+#[link(name = "ApplicationServices", kind = "framework")]
+unsafe extern "C" {
+    /// True when the user allowed this app in Privacy & Security > Accessibility.
+    fn AXIsProcessTrusted() -> bool;
+}
 
 pub fn run_loop(tick: impl FnMut() -> bool + 'static) -> ! {
     let mtm = MainThreadMarker::new().expect("run_loop must run on the main thread");
@@ -101,49 +111,62 @@ impl Mic {
     }
 }
 
-// shortcut: no panel and no hotkey recorder on macOS yet (its build is paused); the tray
-// menu is the only UI there. Build them with AppKit when macOS ships again.
-pub struct Panel;
-
-impl Panel {
-    pub fn new(_html: &str) -> Result<Panel, String> {
-        Ok(Panel)
-    }
-    pub fn show(&self) {}
-    pub fn hide(&self) {}
-    pub fn toggle(&self) {}
-    pub fn render(&self, _state_json: &str) {}
-    pub fn show_settings(&self) {}
-    pub fn commands(&self) -> Vec<String> {
-        Vec::new()
-    }
-    pub fn track_focus(&self) {}
-}
-
-pub fn record_hotkey(_key: &str) -> Result<(), String> {
-    Err("recording a hotkey is not supported on macOS yet; choose one in the menu".into())
-}
-
-pub fn recorded_hotkey() -> Option<Option<String>> {
-    None
-}
-
 fn lock(samples: &Mutex<Vec<f32>>) -> std::sync::MutexGuard<'_, Vec<f32>> {
     samples.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// See the Windows `paste`. shortcut: `press` (keys after the paste) is not sent on macOS
-/// yet; add it with CGEvent key codes when the macOS build is back.
-pub fn paste(text: &str, keep_clipboard: bool, _press: &[u16]) -> Result<(), String> {
+/// Presses and releases the key `code` (a macOS key code) with the modifiers `flags`.
+fn post_key(code: u16, flags: CGEventFlags) -> Result<(), String> {
+    for down in [true, false] {
+        let event =
+            CGEvent::new_keyboard_event(None, code, down).ok_or("cannot create a key event")?;
+        CGEvent::set_flags(Some(&*event), flags);
+        // The session tap: macOS 27.3 drops synthetic keys posted to the HID tap.
+        CGEvent::post(CGEventTapLocation::SessionEventTap, Some(&*event));
+    }
+    Ok(())
+}
+
+/// The keys of `vks_from_keys` (Windows codes: the modifiers, then the key) as a macOS key
+/// code and its modifier flags.
+fn mac_keys(press: &[u16]) -> Result<(u16, CGEventFlags), String> {
+    let (key, modifiers) = press.split_last().ok_or("no keys to press")?;
+    let mut flags = CGEventFlags::empty();
+    for vk in modifiers {
+        flags |= match vk {
+            0x11 => CGEventFlags::MaskControl,
+            0x10 => CGEventFlags::MaskShift,
+            0x12 => CGEventFlags::MaskAlternate,
+            _ => CGEventFlags::MaskCommand,
+        };
+    }
+    let code = tinydict_core::settings::mac_from_vk(*key)
+        .ok_or_else(|| format!("no Mac key for the key code {key:#x}"))?;
+    Ok((code, flags))
+}
+
+/// See the Windows `paste`.
+pub fn paste(text: &str, keep_clipboard: bool, press: &[u16]) -> Result<(), String> {
+    if !unsafe { AXIsProcessTrusted() } {
+        let _ = std::process::Command::new("/usr/bin/open")
+            .arg(ACCESSIBILITY_PANE)
+            .spawn();
+        return Err(
+            "allow TinyDict in System Settings > Privacy & Security > Accessibility, \
+                    then try again"
+                .into(),
+        );
+    }
+    super::macos_ui::release_keyboard();
     let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
     let old = clipboard.get_text().ok();
     clipboard.set_text(text).map_err(|e| e.to_string())?;
-    for down in [true, false] {
-        let event = CGEvent::new_keyboard_event(None, KEY_V, down)
-            .ok_or("cannot create the Cmd+V key event")?;
-        CGEvent::set_flags(Some(&*event), CGEventFlags::MaskCommand);
-        // The session tap: macOS 27.3 drops synthetic keys posted to the HID tap.
-        CGEvent::post(CGEventTapLocation::SessionEventTap, Some(&*event));
+    post_key(KEY_V, CGEventFlags::MaskCommand).map_err(|e| format!("Cmd+V: {e}"))?;
+    if !press.is_empty() {
+        // The app needs a moment to insert the text before the next key (Enter sends it).
+        std::thread::sleep(Duration::from_millis(100));
+        let (code, flags) = mac_keys(press)?;
+        post_key(code, flags).map_err(|e| format!("the paste worked, the keys did not: {e}"))?;
     }
     // The target app reads the clipboard after it gets the key; give it time first.
     std::thread::sleep(Duration::from_millis(200));

@@ -132,6 +132,35 @@ fn with_modifiers(ctrl: bool, shift: bool, alt: bool, win: bool, key: &str) -> S
     name
 }
 
+/// macOS key codes (`kVK_*`, the physical keys of an ANSI keyboard) and the Windows
+/// virtual-key codes of the same keys. macOS records and presses keys with these, so the
+/// key names and `vks_from_keys` stay the same on both systems.
+#[rustfmt::skip]
+const MAC_KEYS: [(u16, u16); 64] = [
+    (0, 0x41), (11, 0x42), (8, 0x43), (2, 0x44), (14, 0x45), (3, 0x46), (5, 0x47),
+    (4, 0x48), (34, 0x49), (38, 0x4A), (40, 0x4B), (37, 0x4C), (46, 0x4D), (45, 0x4E),
+    (31, 0x4F), (35, 0x50), (12, 0x51), (15, 0x52), (1, 0x53), (17, 0x54), (32, 0x55),
+    (9, 0x56), (13, 0x57), (7, 0x58), (16, 0x59), (6, 0x5A),
+    (29, 0x30), (18, 0x31), (19, 0x32), (20, 0x33), (21, 0x34), (23, 0x35), (22, 0x36),
+    (26, 0x37), (28, 0x38), (25, 0x39),
+    (36, 0x0D), (48, 0x09), (49, 0x20), (53, 0x1B),
+    (122, 0x70), (120, 0x71), (99, 0x72), (118, 0x73), (96, 0x74), (97, 0x75), (98, 0x76),
+    (100, 0x77), (101, 0x78), (109, 0x79), (103, 0x7A), (111, 0x7B), (105, 0x7C),
+    (107, 0x7D), (113, 0x7E), (106, 0x7F), (64, 0x80), (79, 0x81), (80, 0x82), (90, 0x83),
+    // Modifiers: Command, Shift, Option, Control.
+    (55, 0x5B), (56, 0x10), (58, 0x12), (59, 0x11),
+];
+
+/// The Windows virtual-key code of a macOS key code; `None` for a key the app does not use.
+pub fn vk_from_mac(code: u16) -> Option<u16> {
+    MAC_KEYS.iter().find(|(c, _)| *c == code).map(|(_, vk)| *vk)
+}
+
+/// The macOS key code of a Windows virtual-key code.
+pub fn mac_from_vk(vk: u16) -> Option<u16> {
+    MAC_KEYS.iter().find(|(_, v)| *v == vk).map(|(c, _)| *c)
+}
+
 /// What happens to the text after a recording.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AfterStop {
@@ -698,5 +727,34 @@ mod tests {
             assert!(s.apply(key, &value), "{key}={value}");
         }
         assert_eq!(s, good);
+    }
+
+    #[test]
+    fn mac_key_codes_match_windows_keys() {
+        assert_eq!(vk_from_mac(11), Some(0x42), "B");
+        assert_eq!(vk_from_mac(36), Some(0x0D), "Return");
+        assert_eq!(vk_from_mac(122), Some(0x70), "F1");
+        assert_eq!(vk_from_mac(55), Some(0x5B), "Command");
+        assert_eq!(vk_from_mac(10), None, "a key the app does not use");
+        assert_eq!(mac_from_vk(0x11), Some(59), "Control");
+        assert_eq!(mac_from_vk(0x56), Some(9), "V");
+        assert_eq!(mac_from_vk(0x84), None, "F21 has no Mac key");
+        // One entry per key both ways, and every A-Z, 0-9 and F1-F20 key is there.
+        for (code, vk) in MAC_KEYS {
+            assert_eq!(vk_from_mac(code), Some(vk), "{code}");
+            assert_eq!(mac_from_vk(vk), Some(code), "{vk:#x}");
+        }
+        for vk in (0x41..=0x5A).chain(0x30..=0x39).chain(0x70..=0x83) {
+            assert!(mac_from_vk(vk).is_some(), "{vk:#x}");
+        }
+        // A recorded Mac key gives the same name as on Windows, and back to the same keys.
+        let name = hotkey_from_vk(vk_from_mac(11).unwrap(), false, true, false, true).unwrap();
+        assert_eq!(name, "Shift+Super+B");
+        let codes: Vec<u16> = vks_from_keys("Ctrl+Enter")
+            .unwrap()
+            .into_iter()
+            .map(|vk| mac_from_vk(vk).unwrap())
+            .collect();
+        assert_eq!(codes, [59, 36]);
     }
 }

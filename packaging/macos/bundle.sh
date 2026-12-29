@@ -11,6 +11,7 @@
 # Environment:
 #   MACOS_CERT_P12       base64 of a .p12 code signing certificate; empty means ad-hoc signing
 #   MACOS_CERT_PASSWORD  password of the .p12 file
+#   TINYDICT_VERSION     the release version (X.Y.Z) for Info.plist; empty keeps 0.1.0
 #
 # Output:
 #   target/bundle/TinyDict.app and target/bundle/TinyDict-macos-arm64.zip
@@ -27,6 +28,11 @@ rm -rf "$app" "$zip"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/models"
 cp "$root/target/ci/tinydict" "$app/Contents/MacOS/tinydict"
 cp "$root/packaging/macos/Info.plist" "$app/Contents/Info.plist"
+if [ -n "${TINYDICT_VERSION:-}" ]; then
+  echo "== version $TINYDICT_VERSION"
+  plutil -replace CFBundleShortVersionString -string "$TINYDICT_VERSION" "$app/Contents/Info.plist"
+  plutil -replace CFBundleVersion -string "$TINYDICT_VERSION" "$app/Contents/Info.plist"
+fi
 
 echo "== models"
 for file in fa.tzf en-ru-uk.tzf silero_vad.onnx tinylid.bin; do
