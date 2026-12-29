@@ -63,7 +63,16 @@ fn fetch(args: &[&str]) -> Result<String, String> {
 
 /// Asks GitHub for the newest release. It blocks for up to about 40 seconds: run it on a thread.
 pub fn check() -> Result<Check, String> {
-    let headers = fetch(&["--head", "--max-time", "20", LATEST_URL])?;
+    // --location: after a rename of the repository GitHub first redirects to the new name.
+    let headers = fetch(&[
+        "--head",
+        "--location",
+        "--max-redirs",
+        "5",
+        "--max-time",
+        "20",
+        LATEST_URL,
+    ])?;
     let tag = tag_from_headers(&headers).ok_or("GitHub sent no release version")?;
     if !is_newer(VERSION, &tag) {
         return Ok(Check::Latest);

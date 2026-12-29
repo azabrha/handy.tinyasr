@@ -147,6 +147,11 @@ mod tests {
         assert_eq!(tag_from_headers(headers), Some("v1.0.13".into()));
         let lower = "HTTP/2 302\nlocation: https://github.com/a/b/releases/tag/v2.0.1\n";
         assert_eq!(tag_from_headers(lower), Some("v2.0.1".into()));
+        // A renamed repository: curl --location prints every redirect, the tag comes second.
+        let renamed = "HTTP/2 301\nlocation: https://github.com/a/new/releases/latest\n\n\
+            HTTP/2 302\nlocation: https://github.com/a/new/releases/tag/v1.0.18\n\n\
+            HTTP/2 200\ncontent-type: text/html\n";
+        assert_eq!(tag_from_headers(renamed), Some("v1.0.18".into()));
         // No release yet: GitHub sends the releases list instead.
         assert_eq!(
             tag_from_headers("HTTP/2 302\nlocation: https://github.com/a/b/releases\n"),
