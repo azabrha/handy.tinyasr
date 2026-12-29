@@ -5,9 +5,10 @@ use block2::RcBlock;
 use cpal::SampleFormat;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use objc2::MainThreadMarker;
+use objc2::rc::Retained;
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
 use objc2_core_graphics::{CGEvent, CGEventFlags, CGEventTapLocation};
-use objc2_foundation::NSTimer;
+use objc2_foundation::{NSDictionary, NSNumber, NSString, NSTimer};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
@@ -18,14 +19,21 @@ use tinydict_core::audio::{i16_to_f32, to_mono_16k};
 const LAUNCH_AGENT: &str = "Library/LaunchAgents/com.azabrha.tinydict.plist";
 /// `kVK_ANSI_V`: the physical V key, so the paste works with any keyboard layout.
 const KEY_V: u16 = 9;
-/// The Accessibility page of System Settings: posting keys to other apps needs this permission.
-const ACCESSIBILITY_PANE: &str =
-    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
-
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
-    /// True when the user allowed this app in Privacy & Security > Accessibility.
-    fn AXIsProcessTrusted() -> bool;
+    /// True when the user allowed this app in Privacy & Security > Accessibility (posting
+    /// keys to other apps needs it). With the prompt option, macOS also adds the app to that
+    /// list (switched off) and shows its own dialog with a button to the settings page.
+    fn AXIsProcessTrustedWithOptions(options: *const std::ffi::c_void) -> bool;
+}
+
+/// Asks macOS for the Accessibility permission if it is missing; true when the app has it.
+fn accessibility_allowed() -> bool {
+    // `kAXTrustedCheckOptionPrompt`; an NSDictionary is a CFDictionary (toll-free bridged).
+    let key = NSString::from_str("AXTrustedCheckOptionPrompt");
+    let yes = NSNumber::new_bool(true);
+    let options = NSDictionary::from_slices(&[&*key], &[&*yes]);
+    unsafe { AXIsProcessTrustedWithOptions(Retained::as_ptr(&options).cast()) }
 }
 
 pub fn run_loop(tick: impl FnMut() -> bool + 'static) -> ! {
@@ -147,13 +155,10 @@ fn mac_keys(press: &[u16]) -> Result<(u16, CGEventFlags), String> {
 
 /// See the Windows `paste`.
 pub fn paste(text: &str, keep_clipboard: bool, press: &[u16]) -> Result<(), String> {
-    if !unsafe { AXIsProcessTrusted() } {
-        let _ = std::process::Command::new("/usr/bin/open")
-            .arg(ACCESSIBILITY_PANE)
-            .spawn();
+    if !accessibility_allowed() {
         return Err(
-            "allow TinyDict in System Settings > Privacy & Security > Accessibility, \
-                    then try again"
+            "turn on TinyDict in System Settings > Privacy & Security > \
+                    Accessibility (add it with + if it is not in the list), then try again"
                 .into(),
         );
     }
