@@ -47,6 +47,9 @@ The app lives in the system tray. A small panel shows the status and the text wh
   - **Auto stop on silence**: `Off`, `1 s`, `2 s`, `3 s`, `5 s`. The recording stops after this
     much silence that follows speech.
   - **After stop**: `Paste into the app` (default), `Copy to clipboard`, or `Only show` in the panel.
+  - **Accuracy / speed**: the beam width of tinyasr, `1`, `2` or `4` (default). Measured on the
+    test audio: English WER 11% with beam 1 and 9% with beam 2 or 4; Persian 4% with all.
+    Beam 8 is not offered: it was no more accurate than 4.
   - **Panel buttons**: show or hide Record, Copy, Paste and Settings.
   - **Start at login**: start TinyDict when you log in.
 - Settings are saved in `%APPDATA%\tinydict\settings.txt`.

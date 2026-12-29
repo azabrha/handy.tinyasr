@@ -12,12 +12,12 @@ use tinydict_core::engine::{Engine, Lang, LangChoice};
 use tinydict_core::settings::BEAM_CHOICES;
 use tinydict_core::wer::word_errors;
 
-/// The default beam must stay at or below this WER.
-/// shortcut: loose first limits; set them just above the first measured values in CI.
+/// The default beam must stay at or below this WER. Measured in CI (2026-12-29): en 9.0%
+/// (18 of 200 words), fa 4.0% (4 of 100), the same on x86 and ARM.
 fn max_wer(lang: Lang) -> f64 {
     match lang {
-        Lang::En => 0.15,
-        Lang::Fa => 0.40,
+        Lang::En => 0.10,
+        Lang::Fa => 0.06,
     }
 }
 
@@ -42,10 +42,13 @@ fn accuracy_by_beam() {
     let audio_secs: f64 = files.iter().map(|(a, _)| a.len() as f64 / 16_000.0).sum();
 
     let mut engine = Engine::new(&models).expect("engine");
-    // The first transcription loads the model; keep that out of the times.
-    engine
-        .transcribe(&files[0].0, LangChoice::Fixed(lang))
-        .expect("warm-up transcription");
+    // One full pass that is not timed: it loads the model and warms up the CPU and the
+    // threads, so the first beam in the loop does not pay for that.
+    for (wav, _) in &files {
+        engine
+            .transcribe(wav, LangChoice::Fixed(lang))
+            .expect("warm-up transcription");
+    }
 
     let mut table = format!(
         "### Accuracy: {} ({} files, {audio_secs:.0} s of audio)\n\n\

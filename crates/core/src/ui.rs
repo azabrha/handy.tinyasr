@@ -169,7 +169,7 @@ mod tests {
             "\"buttons\":\"record,copy,paste,settings\"",
             "\"hotkeyPresets\":[\"",
             "\"autoStopChoices\":[\"0\",\"1\",\"2\",\"3\",\"5\"]",
-            "\"beamChoices\":[\"1\",\"2\",\"4\",\"8\"]",
+            "\"beamChoices\":[\"1\",\"2\",\"4\"]",
             "\"beam\":\"4\"",
         ] {
             assert!(json.contains(part), "{part} not in {json}");

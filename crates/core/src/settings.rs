@@ -70,7 +70,8 @@ pub enum AfterStop {
 }
 
 /// The "accuracy / speed" choices: the beam width of tinyasr (1 is greedy, the fastest).
-pub const BEAM_CHOICES: [usize; 4] = [1, 2, 4, 8];
+/// Beam 8 is not offered: in the accuracy test it was no more accurate than 4, and slower.
+pub const BEAM_CHOICES: [usize; 3] = [1, 2, 4];
 
 /// The "auto stop on silence" choices in seconds; 0 is off.
 pub const AUTO_STOP_CHOICES: [u32; 5] = [0, 1, 2, 3, 5];
@@ -263,7 +264,7 @@ mod tests {
             hotkey: "F9".to_string(),
             autostart: true,
             auto_stop: 5,
-            beam: 8,
+            beam: 2,
             after_stop: AfterStop::Copy,
             buttons: Buttons {
                 record: true,
@@ -423,6 +424,7 @@ mod tests {
             ("hotkey", "Ctrl+Shift+<"),
             ("beam", "3"),
             ("beam", "0"),
+            ("beam", "8"),
             ("volume", "3"),
         ] {
             assert!(!s.apply(key, value), "{key}={value}");
