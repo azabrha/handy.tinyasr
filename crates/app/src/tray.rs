@@ -2,7 +2,7 @@
 //! "Settings" submenu; a settings item's id is its panel command (`set:key=value`), so the
 //! panel and the menu go through the same code.
 
-use tinydict_core::settings::{AUTO_STOP_CHOICES, HOTKEY_PRESETS, Settings};
+use tinydict_core::settings::{AUTO_STOP_CHOICES, BEAM_CHOICES, HOTKEY_PRESETS, Settings};
 use tinydict_core::ui::Command;
 use tray_icon::menu::{
     CheckMenuItem, IsMenuItem, Menu, MenuId, MenuItem, PredefinedMenuItem, Submenu,
@@ -94,6 +94,15 @@ impl Tray {
             ],
         )
         .map_err(err)?;
+        let beam_menu = group(
+            "Accuracy / speed",
+            "beam",
+            BEAM_CHOICES
+                .iter()
+                .map(|b| pair(&b.to_string(), &beam_label(*b)))
+                .collect(),
+        )
+        .map_err(err)?;
         let current_hotkey = MenuItem::new("", false, None);
         hotkey_menu
             .append_items(&[
@@ -118,6 +127,7 @@ impl Tray {
                 &hotkey_menu,
                 &auto_stop_menu,
                 &after_stop_menu,
+                &beam_menu,
                 &buttons_menu,
                 &autostart,
             ],
@@ -209,6 +219,16 @@ impl Tray {
             "quit" => Some(Click::Quit),
             _ => Command::parse(id).map(Click::Command),
         }
+    }
+}
+
+/// The menu text of a beam width (the same words as in panel.html).
+fn beam_label(beam: usize) -> String {
+    match beam {
+        1 => "Fastest (beam 1)".to_string(),
+        4 => "Default (beam 4)".to_string(),
+        b if b > 4 => format!("Slowest (beam {b})"),
+        b => format!("Faster (beam {b})"),
     }
 }
 

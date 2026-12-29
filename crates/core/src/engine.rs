@@ -46,6 +46,7 @@ pub struct Engine {
     fa: Option<tinyasr::Models>,
     en: Option<tinyasr::Models>,
     last_lang: Lang,
+    beam: usize,
 }
 
 impl Engine {
@@ -64,6 +65,7 @@ impl Engine {
             fa: None,
             en: None,
             last_lang: Lang::Fa,
+            beam: tinyasr::DEFAULT_BEAM,
         })
     }
 
@@ -76,7 +78,12 @@ impl Engine {
         }
     }
 
-    /// Full-context transcription with `tinyasr::DEFAULT_BEAM`. `Auto` uses `detect`, and the
+    /// The beam width of the next transcriptions (1: greedy, the fastest; 0 counts as 1).
+    pub fn set_beam(&mut self, beam: usize) {
+        self.beam = beam.max(1);
+    }
+
+    /// Full-context transcription with the beam of `set_beam` (`tinyasr::DEFAULT_BEAM` first). `Auto` uses `detect`, and the
     /// last used language (first: Persian) when it finds no speech.
     pub fn transcribe(&mut self, audio16k: &[f32], choice: LangChoice) -> Result<String, String> {
         if audio16k.is_empty() {
@@ -87,8 +94,10 @@ impl Engine {
             LangChoice::Auto => self.detect(audio16k).unwrap_or(self.last_lang),
         };
         self.last_lang = lang;
+        // Read before `models`, which borrows self until the end.
+        let beam = self.beam;
         let models = self.models(lang)?;
-        let mut t = tinyasr::Transcription::new(models, lang.code(), tinyasr::DEFAULT_BEAM)?;
+        let mut t = tinyasr::Transcription::new(models, lang.code(), beam)?;
         t.push(audio16k);
         t.finish();
         let words: Vec<tinyasr::Word> = t.by_ref().flatten().collect();

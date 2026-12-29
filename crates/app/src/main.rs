@@ -24,6 +24,7 @@ use tray_icon::menu::MenuEvent;
 struct Job {
     audio: Vec<f32>,
     lang: LangChoice,
+    beam: usize,
     partial: bool,
 }
 struct Done {
@@ -312,6 +313,7 @@ impl App {
                 let job = Job {
                     audio,
                     lang: self.settings.lang,
+                    beam: self.settings.beam,
                     partial: false,
                 };
                 // The worker lives as long as the app, so the send fails only after a panic.
@@ -336,9 +338,12 @@ impl App {
         }
         // shortcut: each update transcribes the whole recording again, so updates get slower
         // in long recordings; move to tinyasr streaming if dictations get long.
+        // The live text is greedy (beam 1): it is redone every second and the final text
+        // uses the chosen beam anyway.
         let job = Job {
             audio: mic.snapshot(),
             lang: self.settings.lang,
+            beam: 1,
             partial: true,
         };
         self.live_pending = self.jobs.send(job).is_ok();
@@ -475,11 +480,18 @@ fn worker(jobs: Receiver<Job>, done: Sender<Done>) {
     let models = platform::models_dir();
     let mut engine: Option<Engine> = None;
     for job in jobs {
+        if let Some(e) = engine.as_mut() {
+            e.set_beam(job.beam);
+        }
         let result = match engine.as_mut() {
             Some(e) => e.transcribe(&job.audio, job.lang),
             None => Engine::new(&models)
                 .map_err(|e| format!("{e} (models folder: {})", models.display()))
-                .and_then(|e| engine.insert(e).transcribe(&job.audio, job.lang)),
+                .and_then(|e| {
+                    let e = engine.insert(e);
+                    e.set_beam(job.beam);
+                    e.transcribe(&job.audio, job.lang)
+                }),
         };
         let partial = job.partial;
         if done.send(Done { result, partial }).is_err() {

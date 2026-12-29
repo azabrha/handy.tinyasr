@@ -115,6 +115,8 @@
       <option value="copy">Copy to clipboard</option>
       <option value="show">Only show</option>
     </select></div>
+  <div class="row"><label for="beam">Accuracy / speed</label>
+    <select id="beam" data-key="beam"></select></div>
   <div class="row"><label>Panel buttons</label>
     <span class="checks" id="buttons">
       <label><input type="checkbox" value="record">Record</label>
@@ -133,6 +135,9 @@
   const REC = '<circle cx="12" cy="12" r="6" fill="currentColor"/>';
   const STOP = '<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>';
   let state = null;
+  // The same words as beam_label in tray.rs.
+  const beamLabel = b => b === "1" ? "Fastest (beam 1)" : b === "4" ? "Default (beam 4)"
+    : +b > 4 ? "Slowest (beam " + b + ")" : "Faster (beam " + b + ")";
 
   function showSettings(on) {
     $("settings").hidden = !on;
@@ -179,6 +184,7 @@
     options($("hotkey"), s.hotkeyPresets, null, set.hotkey);
     options($("auto_stop"), s.autoStopChoices, v => v === "0" ? "Off" : v + " s", set.auto_stop);
     $("after_stop").value = set.after_stop;
+    options($("beam"), s.beamChoices, beamLabel, set.beam);
     for (const box of $("buttons").querySelectorAll("input")) box.checked = shown.includes(box.value);
     $("autostart").checked = set.autostart === "true";
     $("recordHotkey").textContent = s.recordingHotkey ? "Press keys..." : "Record";

@@ -15,3 +15,7 @@ fa_0.wav .. fa_3.wav
 tools/tinyasr-test-data.sh joins each language's files, with 1.5 s of silence
 between them, into one long file (en_long.wav, fa_long.wav) for the tests of
 long audio, paragraphs and the live path.
+
+truth/<stem>.txt: the human transcript of each file, for the accuracy (WER) test.
+  en: the "text" field of hf-internal-testing/librispeech_asr_dummy.
+  fa: the "raw transcription" column of google/fleurs data/fa_ir/test.tsv.

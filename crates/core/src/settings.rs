@@ -69,6 +69,9 @@ pub enum AfterStop {
     Show,
 }
 
+/// The "accuracy / speed" choices: the beam width of tinyasr (1 is greedy, the fastest).
+pub const BEAM_CHOICES: [usize; 4] = [1, 2, 4, 8];
+
 /// The "auto stop on silence" choices in seconds; 0 is off.
 pub const AUTO_STOP_CHOICES: [u32; 5] = [0, 1, 2, 3, 5];
 
@@ -81,6 +84,8 @@ pub struct Settings {
     pub auto_stop: u32,
     pub after_stop: AfterStop,
     pub buttons: Buttons,
+    /// tinyasr beam width, one of BEAM_CHOICES.
+    pub beam: usize,
 }
 
 impl Default for Settings {
@@ -92,6 +97,7 @@ impl Default for Settings {
             auto_stop: 0,
             after_stop: AfterStop::Paste,
             buttons: Buttons::default(),
+            beam: tinyasr::DEFAULT_BEAM,
         }
     }
 }
@@ -113,7 +119,8 @@ impl Settings {
     /// Sets one value from its text form, as in the settings file and the panel:
     /// `lang=auto|fa|en`, `hotkey=<Mod+Key>` (for example `Ctrl+Shift+B`),
     /// `autostart=true|false`, `auto_stop=<one of AUTO_STOP_CHOICES>`,
-    /// `after_stop=paste|copy|show`, `buttons=<comma list of record,copy,paste,settings>`.
+    /// `after_stop=paste|copy|show`, `buttons=<comma list of record,copy,paste,settings>`,
+    /// `beam=<one of BEAM_CHOICES>`.
     /// Returns false (and changes nothing) for an unknown key or a bad value.
     pub fn apply(&mut self, key: &str, value: &str) -> bool {
         match (key, value) {
@@ -130,6 +137,10 @@ impl Settings {
             ("after_stop", "paste") => self.after_stop = AfterStop::Paste,
             ("after_stop", "copy") => self.after_stop = AfterStop::Copy,
             ("after_stop", "show") => self.after_stop = AfterStop::Show,
+            ("beam", v) => match BEAM_CHOICES.iter().find(|n| n.to_string() == v) {
+                Some(&n) => self.beam = n,
+                None => return false,
+            },
             ("buttons", v) => match Buttons::parse(v) {
                 Some(b) => self.buttons = b,
                 None => return false,
@@ -158,6 +169,7 @@ impl Settings {
             ("auto_stop", self.auto_stop.to_string()),
             ("after_stop", after_stop.to_string()),
             ("buttons", self.buttons.to_text()),
+            ("beam", self.beam.to_string()),
         ]
     }
 
@@ -251,6 +263,7 @@ mod tests {
             hotkey: "F9".to_string(),
             autostart: true,
             auto_stop: 5,
+            beam: 8,
             after_stop: AfterStop::Copy,
             buttons: Buttons {
                 record: true,
@@ -266,6 +279,7 @@ mod tests {
             hotkey: "Ctrl+Alt+K".to_string(),
             autostart: false,
             auto_stop: 1,
+            beam: 1,
             after_stop: AfterStop::Show,
             buttons: Buttons {
                 record: false,
@@ -396,6 +410,7 @@ mod tests {
         assert!(s.apply("buttons", "paste, record"));
         assert!(s.apply("autostart", "true"));
         assert!(s.apply("hotkey", "Ctrl+Alt+K"));
+        assert!(s.apply("beam", "2"));
         let good = s.clone();
         assert_eq!(s.buttons.to_text(), "record,paste");
         // Bad values and unknown keys change nothing.
@@ -406,6 +421,8 @@ mod tests {
             ("buttons", "record,delete"),
             ("autostart", "yes"),
             ("hotkey", "Ctrl+Shift+<"),
+            ("beam", "3"),
+            ("beam", "0"),
             ("volume", "3"),
         ] {
             assert!(!s.apply(key, value), "{key}={value}");

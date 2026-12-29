@@ -1,7 +1,7 @@
 //! The messages between the app and its HTML panel: commands in, state out (JSON).
 //! No serde: the state is small, and `json_string` escapes every string.
 
-use crate::settings::{AUTO_STOP_CHOICES, HOTKEY_PRESETS, Settings};
+use crate::settings::{AUTO_STOP_CHOICES, BEAM_CHOICES, HOTKEY_PRESETS, Settings};
 
 /// A message from the panel (`window.ipc.postMessage(text)`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,9 +90,10 @@ impl State<'_> {
             .map(|(key, value)| format!("{}:{}", json_string(key), json_string(&value)))
             .collect();
         let auto_stop: Vec<String> = AUTO_STOP_CHOICES.iter().map(u32::to_string).collect();
+        let beams: Vec<String> = BEAM_CHOICES.iter().map(usize::to_string).collect();
         format!(
             "{{\"status\":{},\"error\":{},\"text\":{},\"recording\":{},\"busy\":{},\
-             \"recordingHotkey\":{},\"settings\":{{{}}},\"hotkeyPresets\":{},\"autoStopChoices\":{}}}",
+             \"recordingHotkey\":{},\"settings\":{{{}}},\"hotkeyPresets\":{},\"autoStopChoices\":{},\"beamChoices\":{}}}",
             json_string(self.status),
             self.error,
             json_string(self.text),
@@ -102,6 +103,7 @@ impl State<'_> {
             settings.join(","),
             json_list(&HOTKEY_PRESETS),
             json_list(&auto_stop),
+            json_list(&beams),
         )
     }
 }
@@ -167,6 +169,8 @@ mod tests {
             "\"buttons\":\"record,copy,paste,settings\"",
             "\"hotkeyPresets\":[\"",
             "\"autoStopChoices\":[\"0\",\"1\",\"2\",\"3\",\"5\"]",
+            "\"beamChoices\":[\"1\",\"2\",\"4\",\"8\"]",
+            "\"beam\":\"4\"",
         ] {
             assert!(json.contains(part), "{part} not in {json}");
         }

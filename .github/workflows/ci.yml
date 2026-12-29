@@ -77,7 +77,11 @@ jobs:
           TINYASR_AUDIO: ${{ env.DATA }}/audio
           TINYASR_EXPECTED: ${{ env.DATA }}/expected
           TINYASR_LANG: ${{ matrix.lang }}
-        run: cargo nextest run -p tinydict-core --cargo-profile ci --test accept --test lid
+          TINYASR_TRUTH: ${{ github.workspace }}/tests/tinyasr/truth
+        # --success-output final: the accuracy table is printed even when all tests pass.
+        run: >-
+          cargo nextest run -p tinydict-core --cargo-profile ci
+          --test accept --test lid --test accuracy --success-output final
 
   app:
     strategy:
