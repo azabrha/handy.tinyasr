@@ -62,7 +62,7 @@ fi
 "${sign[@]}" "$app"
 # Not `rcodesign verify`: it says itself that it is buggy, and it fails on ad-hoc signatures.
 # This fails if the program has no signature at all.
-rcodesign print-signature-info "$app/Contents/MacOS/tinydict" | head -n 40
+rcodesign print-signature-info "$app/Contents/MacOS/tinydict"
 
 echo "== zip"
 # -y keeps links, -X drops extra file times; the unix modes (the exec bit) stay.
