@@ -110,10 +110,9 @@ models.sha256         model checksums
 - `panel`: آزمون صفحهٔ پنل (`crates/app/src/panel.html`) در jsdom (`tests/panel`).
 - `core`: آزمون‌های واحد `crates/core` روی Linux x64 و Linux ARM.
 - `accept`: موتور برنامه باید برای فارسی و انگلیسی دقیقاً همان متنی را بدهد که `tools/tinyasr-ref` می‌دهد؛ روی Linux x64 و Linux ARM.
-- `app`: ساخت `tinydict.exe` و بسته‌بندی `TinyDict-windows-x64.zip` (Windows)، و ساخت، امضا و فشرده‌سازی `TinyDict.app` (`TinyDict-macos-arm64.zip`، macOS).
+- `app`: ساخت `tinydict.exe` و بسته‌بندی `TinyDict-windows-x64.zip` (Windows)، و ساخت، امضا (`rcodesign`) و فشرده‌سازی `TinyDict.app` برای macOS ARM روی لینوکس (`TinyDict-macos-arm64.zip`)، با SDK مک و `rust-lld`.
 
 - `release`: وقتی همهٔ کارها روی `main` موفق شوند، فایل zip با نسخهٔ patch بعدی (`v1.0.1`، `v1.0.2`، ...) در صفحهٔ Releases منتشر می‌شود. اجرای ناموفق هیچ نسخه‌ای مصرف نمی‌کند. کار `app` همین نسخه را داخل برنامه قرار می‌دهد (`TINYDICT_VERSION`). ریلیز برای به‌روزرسانی خودکار، فایل‌های `tinydict-windows-x64.exe` و `models.sha256` را هم دارد.
-- `retry macOS` (`.github/workflows/retry-mac.yml`): وقتی گیت‌هاب کار macOS را به دلیل نبودن ماشین آزاد لغو کند، این workflow کارهای لغوشدهٔ آخرین اجرای `main` را دوباره اجرا می‌کند (حداکثر ۱۰ بار) تا ریلیز همچنان منتشر شود.
 
 برای ساخت دستی:
 

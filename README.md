@@ -109,15 +109,13 @@ All builds and tests run on GitHub Actions (`.github/workflows/ci.yml`):
 - `core`: unit tests of `crates/core` on Linux x64 and Linux ARM.
 - `accept`: the app engine must give exactly the same text as `tools/tinyasr-ref`,
   for Persian and English, on Linux x64 and Linux ARM.
-- `app`: builds `tinydict.exe` and packs `TinyDict-windows-x64.zip` (Windows), and builds, signs and zips `TinyDict.app` (`TinyDict-macos-arm64.zip`, macOS).
+- `app`: builds `tinydict.exe` and packs `TinyDict-windows-x64.zip` (Windows), and on Linux cross-builds, signs (`rcodesign`) and zips `TinyDict.app` for macOS ARM
+  (`TinyDict-macos-arm64.zip`), with the macOS SDK and `rust-lld`.
 
 - `release`: when every job on `main` passes, the zip is published on the Releases page
   with the next patch version (`v1.0.1`, `v1.0.2`, ...). A failed run uses no version.
   The `app` job builds this version into the program (`TINYDICT_VERSION`). The release also
   has `tinydict-windows-x64.exe` and `models.sha256` for the self-update.
-- `retry macOS` (`.github/workflows/retry-mac.yml`): when GitHub cancels the macOS job because
-  it found no free runner, this workflow runs the cancelled jobs of the newest `main` run again
-  (up to 10 attempts), so the release still comes.
 
 To build by hand:
 
