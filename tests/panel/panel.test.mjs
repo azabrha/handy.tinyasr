@@ -114,6 +114,22 @@ test("gear, Back and window.showSettings switch the view and resize the window",
   assert.deepEqual(errors, []);
 });
 
+test("a new recording leaves the settings and shows the text", () => {
+  const { w, $, sent } = page();
+  w.render(state());
+  w.showSettings();
+  w.render(state());
+  assert.equal($("settings").hidden, false, "a render while idle keeps the settings");
+  w.render(state({ recording: true }));
+  assert.equal($("settings").hidden, true);
+  assert.equal($("main").hidden, false);
+  assert.equal(sent.at(-1), "view:main");
+  // The settings can still be opened while the recording runs.
+  w.showSettings();
+  w.render(state({ recording: true, text: "x" }));
+  assert.equal($("settings").hidden, false);
+});
+
 test("the side menu shows one category at a time", () => {
   const { w, $, q } = page();
   w.render(state());

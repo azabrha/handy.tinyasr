@@ -42,7 +42,7 @@ The app lives in the system tray. A small panel shows the status and the text wh
     shows it again, from any app.
 - Tray menu: **Show panel**, **Settings** (opens the settings), **Recent** (the last 10 texts;
   click one to copy it) and **Quit**.
-- Settings: the window grows and shows four categories. Changes are saved at once.
+- Settings: the window grows and shows four categories. Changes are saved at once. The dictate hotkey brings the text view back.
   - **General** > **Start at login**: start TinyDict when you log in.
   - **Recording** > **Language**: `Auto (Persian / English)` (detect Persian or English),
     `Persian`, `English`.

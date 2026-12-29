@@ -227,6 +227,7 @@
   window.showSettings = () => setView(true);
   let shown = ["settings"];
   let running = false;
+  let wasRecording = false;
 
   // The After stop buttons, the options that fit the chosen one, and a line in words.
   function afterStop(set) {
@@ -279,6 +280,9 @@
     // The hint shows only while nothing happens; the status line says what goes on.
     $("text").dataset.empty = s.recording || s.busy ? "" : "Press " + set.hotkey + " and speak.";
     $("close").title = "Hide (" + set.panel_hotkey + ")";
+    // The dictate hotkey (or Listen) while the settings show: back to the text at once.
+    if (s.recording && !wasRecording && !$("settings").hidden) setView(false);
+    wasRecording = s.recording;
     running = s.recording || s.busy;
     $("cancel").hidden = !running;
     $("cancel").title = "Cancel (" + set.cancel_hotkey + ")";

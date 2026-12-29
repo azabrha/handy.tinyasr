@@ -39,9 +39,10 @@ use wry::{WebContext, WebView, WebViewBuilder};
 /// Panel size at 96 DPI; `scale` makes it bigger on high DPI screens.
 const WIDTH: i32 = 440;
 const HEIGHT: i32 = 300;
-/// The size while the page shows the settings.
+/// The size while the page shows the settings: the longest category (Recording, about
+/// 545 px) fits without a scroll bar, with room for wider fonts.
 const SETTINGS_WIDTH: i32 = 680;
-const SETTINGS_HEIGHT: i32 = 440;
+const SETTINGS_HEIGHT: i32 = 580;
 
 /// The app the user works in: the last foreground window that is not the panel.
 pub(crate) static TARGET: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
@@ -223,14 +224,16 @@ unsafe fn create_window() -> Result<HWND, String> {
 }
 
 /// Gives the window a new size (at 96 DPI) and keeps its bottom right corner where it is,
-/// but never above or left of the work area. The webview follows the window size.
+/// but never above or left of the work area, and never bigger than it (a small screen gets
+/// a scroll bar instead). The webview follows the window size.
 unsafe fn resize(window: HWND, width: i32, height: i32) {
     unsafe {
-        let (width, height) = (scale(width), scale(height));
         let mut now: RECT = std::mem::zeroed();
         let mut area: RECT = std::mem::zeroed();
         GetWindowRect(window, &mut now);
         SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut area).cast(), 0);
+        let width = scale(width).min(area.right - area.left);
+        let height = scale(height).min(area.bottom - area.top);
         let x = (now.right - width).max(area.left);
         let y = (now.bottom - height).max(area.top);
         SetWindowPos(
