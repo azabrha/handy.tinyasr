@@ -15,6 +15,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tinydict_core::engine::{Engine, LangChoice};
 use tinydict_core::flow::{Action, Event, Flow, MIN_SAMPLES};
 use tinydict_core::history::History;
+use tinydict_core::icon::Look;
 use tinydict_core::settings::{
     AfterStop, DEFAULT_CANCEL_HOTKEY, DEFAULT_HOTKEY, DEFAULT_PANEL_HOTKEY, Settings, vks_from_keys,
 };
@@ -260,6 +261,13 @@ impl App {
             }
         }
         self.sync_cancel_hotkey();
+        self.tray.set_look(if self.flow.recording() {
+            Look::Listening
+        } else if self.flow.busy() {
+            Look::Working
+        } else {
+            Look::Idle
+        });
         if !self.update_tick() {
             return false;
         }

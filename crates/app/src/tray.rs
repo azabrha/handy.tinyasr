@@ -1,6 +1,7 @@
 //! The tray icon and its menu (shared by both platforms). Every setting is in the panel's
 //! settings view; the menu only opens the panel, the settings and the recent texts.
 
+use tinydict_core::icon::{self, Look};
 use tinydict_core::settings::Settings;
 use tray_icon::menu::{Menu, MenuId, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
@@ -16,6 +17,7 @@ pub enum Click {
 pub struct Tray {
     icon: TrayIcon,
     recent: Submenu,
+    look: Look,
 }
 
 impl Tray {
@@ -33,11 +35,16 @@ impl Tray {
 
         let icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
-            .with_icon(circle_icon()?)
+            .with_icon(mark(Look::Idle)?)
+            .with_icon_as_template(true)
             .with_tooltip("tinydict")
             .build()
             .map_err(|e| e.to_string())?;
-        let tray = Tray { icon, recent };
+        let tray = Tray {
+            icon,
+            recent,
+            look: Look::Idle,
+        };
         tray.show(settings);
         tray.set_recent(&[]);
         Ok(tray)
@@ -49,6 +56,27 @@ impl Tray {
             "tinydict - press {} to dictate",
             settings.hotkey
         )));
+    }
+
+    /// Colours the icon by what the app does. On macOS the idle icon is a template, so the
+    /// menu bar draws it in its own colour; the other looks keep their colour.
+    pub fn set_look(&mut self, look: Look) {
+        if look == self.look {
+            return;
+        }
+        self.look = look;
+        let result = mark(look).and_then(|i| {
+            #[cfg(target_os = "macos")]
+            let set = self
+                .icon
+                .set_icon_with_as_template(Some(i), look == Look::Idle);
+            #[cfg(not(target_os = "macos"))]
+            let set = self.icon.set_icon(Some(i));
+            set.map_err(|e| e.to_string())
+        });
+        if let Err(e) = result {
+            crate::log(&format!("cannot change the tray icon: {e}"));
+        }
     }
 
     /// Rebuilds the "Recent" submenu from the history, newest first.
@@ -90,20 +118,7 @@ fn label(text: &str) -> String {
     }
 }
 
-/// A filled 32x32 circle, so no image file or image crate is needed.
-fn circle_icon() -> Result<Icon, String> {
-    const SIZE: u32 = 32;
-    let mut rgba = Vec::with_capacity((SIZE * SIZE * 4) as usize);
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let (dx, dy) = (x as f32 - 15.5, y as f32 - 15.5);
-            let alpha = if dx * dx + dy * dy <= 14.0 * 14.0 {
-                255
-            } else {
-                0
-            };
-            rgba.extend_from_slice(&[220, 50, 50, alpha]);
-        }
-    }
-    Icon::from_rgba(rgba, SIZE, SIZE).map_err(|e| e.to_string())
+/// The tinydict mark in the colour of `look` (drawn in `tinydict_core::icon`).
+fn mark(look: Look) -> Result<Icon, String> {
+    Icon::from_rgba(icon::rgba(look), icon::SIZE, icon::SIZE).map_err(|e| e.to_string())
 }

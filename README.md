@@ -8,6 +8,8 @@
 
 </div>
 
+<p align="center"><img src="docs/logo.svg" width="96" height="96" alt="TinyDict logo"></p>
+
 # TinyDict
 
 TinyDict is a small dictation app for Persian and English.
@@ -15,6 +17,7 @@ Press the hotkey, speak, and press it again. The text is pasted into the app tha
 Speech recognition runs offline on your computer with [tinyasr](vendor/tinyasr).
 
 The app lives in the system tray. A small panel shows the status and the text while you speak.
+The tray icon is grey when the app waits, green while it listens, and soft green while it writes the text.
 
 ## Platforms
 
@@ -89,6 +92,7 @@ The app lives in the system tray. A small panel shows the status and the text wh
 ```text
 crates/core/          engine, audio, settings, history, dictation flow (no GUI)
 crates/app/           tray app and platform code (Windows, macOS)
+docs/logo.svg         logo
 packaging/            Windows zip and macOS bundle scripts
 tools/tinyasr-ref/    reference transcriber for the acceptance tests
 tools/tinyasr-test-data.sh  downloads and checks the model files

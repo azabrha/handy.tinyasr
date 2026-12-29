@@ -10,6 +10,8 @@
 
 </div>
 
+<p align="center"><img src="docs/logo.svg" width="96" height="96" alt="TinyDict logo"></p>
+
 # TinyDict
 
 TinyDict یک برنامهٔ کوچک دیکته برای فارسی و انگلیسی است.
@@ -17,6 +19,7 @@ TinyDict یک برنامهٔ کوچک دیکته برای فارسی و انگل
 تشخیص گفتار به‌صورت آفلاین و روی رایانهٔ خود شما با [tinyasr](vendor/tinyasr) انجام می‌شود.
 
 برنامه در system tray قرار دارد. هنگام صحبت، یک پنل کوچک وضعیت و متن را نشان می‌دهد.
+آیکون tray در حالت انتظار خاکستری، هنگام شنیدن سبز و هنگام نوشتن متن سبز کم‌رنگ است.
 
 ## سکوها
 
@@ -89,6 +92,7 @@ TinyDict یک برنامهٔ کوچک دیکته برای فارسی و انگل
 ```text
 crates/core/          engine, audio, settings, history, dictation flow (no GUI)
 crates/app/           tray app and platform code (Windows, macOS)
+docs/logo.svg         logo
 packaging/            Windows zip and macOS bundle scripts
 tools/tinyasr-ref/    reference transcriber for the acceptance tests
 tools/tinyasr-test-data.sh  downloads and checks the model files

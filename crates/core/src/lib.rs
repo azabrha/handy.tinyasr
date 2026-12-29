@@ -4,6 +4,7 @@ pub mod audio;
 pub mod engine;
 pub mod flow;
 pub mod history;
+pub mod icon;
 pub mod settings;
 pub mod silence;
 pub mod text;
