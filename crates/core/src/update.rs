@@ -4,10 +4,10 @@
 use crate::ui::json_string;
 
 /// The GitHub repository that publishes the releases.
-pub const REPO: &str = "azabrha/handy.tinyasr";
+pub const REPO: &str = "azabrha/tinydict";
 /// The page that redirects to the newest release (`.../releases/tag/vX.Y.Z`). It is not the
 /// REST API, so the API rate limit (60 requests per hour) does not apply.
-pub const LATEST_URL: &str = "https://github.com/azabrha/handy.tinyasr/releases/latest";
+pub const LATEST_URL: &str = "https://github.com/azabrha/tinydict/releases/latest";
 
 /// `X.Y.Z` from `vX.Y.Z` or `X.Y.Z`.
 pub fn parse_version(text: &str) -> Option<[u32; 3]> {
@@ -143,7 +143,7 @@ mod tests {
     #[test]
     fn update_tag_from_headers() {
         let headers = "HTTP/1.1 302 Found\r\nServer: GitHub.com\r\n\
-            Location: https://github.com/azabrha/handy.tinyasr/releases/tag/v1.0.13\r\n\r\n";
+            Location: https://github.com/azabrha/tinydict/releases/tag/v1.0.13\r\n\r\n";
         assert_eq!(tag_from_headers(headers), Some("v1.0.13".into()));
         let lower = "HTTP/2 302\nlocation: https://github.com/a/b/releases/tag/v2.0.1\n";
         assert_eq!(tag_from_headers(lower), Some("v2.0.1".into()));
@@ -172,7 +172,7 @@ mod tests {
     fn update_urls_and_models() {
         assert_eq!(
             asset_url("v1.0.13", "models.sha256"),
-            "https://github.com/azabrha/handy.tinyasr/releases/download/v1.0.13/models.sha256"
+            "https://github.com/azabrha/tinydict/releases/download/v1.0.13/models.sha256"
         );
         assert!(release_page("v1.0.13").ends_with("/releases/tag/v1.0.13"));
         assert!(LATEST_URL.contains(REPO));
