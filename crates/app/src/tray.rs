@@ -33,13 +33,14 @@ impl Tray {
         ])
         .map_err(|e| e.to_string())?;
 
-        let icon = TrayIconBuilder::new()
+        let builder = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
-            .with_icon(mark(Look::Idle)?)
-            .with_icon_as_template(true)
-            .with_tooltip("tinydict")
-            .build()
-            .map_err(|e| e.to_string())?;
+            .with_tooltip("tinydict");
+        #[cfg(target_os = "macos")]
+        let builder = builder.with_icon_templated(mark(Look::Idle)?);
+        #[cfg(not(target_os = "macos"))]
+        let builder = builder.with_icon(mark(Look::Idle)?);
+        let icon = builder.build().map_err(|e| e.to_string())?;
         let tray = Tray {
             icon,
             recent,
@@ -67,9 +68,11 @@ impl Tray {
         self.look = look;
         let result = mark(look).and_then(|i| {
             #[cfg(target_os = "macos")]
-            let set = self
-                .icon
-                .set_icon_with_as_template(Some(i), look == Look::Idle);
+            let set = if look == Look::Idle {
+                self.icon.set_icon_templated(Some(i))
+            } else {
+                self.icon.set_icon(Some(i))
+            };
             #[cfg(not(target_os = "macos"))]
             let set = self.icon.set_icon(Some(i));
             set.map_err(|e| e.to_string())
