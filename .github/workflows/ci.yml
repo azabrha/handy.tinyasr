@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: cargo fmt --check
       - run: cargo clippy -p tinydict-core -p tinyasr-ref --profile ci --all-targets -- -D warnings
 
@@ -32,7 +32,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 4
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: taiki-e/install-action@nextest
       - run: cargo nextest run -p tinydict-core --cargo-profile ci --lib --no-tests=pass
 
@@ -55,9 +55,9 @@ jobs:
     env:
       DATA: ${{ github.workspace }}/target/tinyasr-test-data
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: taiki-e/install-action@nextest
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: target/tinyasr-test-data/gz
           key: models-${{ matrix.model }}-${{ hashFiles('models.rev', 'models.sha256') }}
@@ -89,16 +89,16 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 6
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: cargo build -p tinydict --profile ci
       # The same model caches as the accept job, restore only, so those caches stay small.
       # The script downloads what is missing.
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         with:
           path: target/tinyasr-test-data/gz
           key: models-fa-${{ hashFiles('models.rev', 'models.sha256') }}
           enableCrossOsArchive: true
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         with:
           path: target/tinyasr-test-data/gz
           key: models-en-ru-uk-${{ hashFiles('models.rev', 'models.sha256') }}
@@ -112,7 +112,7 @@ jobs:
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
         run: packaging/macos/bundle.sh
       - if: runner.os == 'macOS'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: TinyDict-macos-arm64
           path: target/bundle/TinyDict-macos-arm64.zip
@@ -123,7 +123,7 @@ jobs:
         shell: pwsh
         run: packaging/windows/package.ps1
       - if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: TinyDict-windows-x64
           path: TinyDict-windows-x64.zip
