@@ -1,0 +1,94 @@
+<div dir="rtl" align="right">
+
+<div dir="ltr" align="center">
+
+<p>
+  <a href="README.fa.md"><strong>فارسی</strong></a>
+  &nbsp;|&nbsp;
+  <a href="README.md">English</a>
+</p>
+
+</div>
+
+# TinyDict
+
+TinyDict یک برنامهٔ کوچک دیکته با روش «فشار بده و حرف بزن» برای فارسی و انگلیسی است.
+کلید میان‌بر را نگه دارید، صحبت کنید و آن را رها کنید. متن در برنامه‌ای که فعال است درج می‌شود.
+تشخیص گفتار به‌صورت آفلاین و روی رایانهٔ خود شما با [tinyasr](vendor/tinyasr) انجام می‌شود.
+
+برنامه در system tray قرار دارد و هیچ پنجره‌ای ندارد.
+
+## سکوها
+
+<div dir="ltr" align="left">
+
+| Platform | State |
+| --- | --- |
+| Windows x64 | built and packaged by CI |
+| macOS ARM | code is in the repository; the CI build is paused for now |
+
+</div>
+
+## نصب (Windows)
+
+1. فایل `TinyDict-windows-x64.zip` را از صفحهٔ Releases این مخزن دریافت کنید.
+2. آن را در هر پوشه‌ای باز کنید. `tinydict.exe` و پوشهٔ `models` باید کنار هم بمانند.
+3. `tinydict.exe` را اجرا کنید. نماد برنامه در system tray ظاهر می‌شود.
+
+## استفاده
+
+- کلید میان‌بر (پیش‌فرض `Ctrl+Shift+Space`) را نگه دارید، صحبت کنید و سپس آن را رها کنید.
+- منوی tray:
+  - **Language**: گزینهٔ `Auto (fa/en)` (تشخیص خودکار فارسی یا انگلیسی)، `Persian` و `English`.
+  - **Hotkey**: یکی از `Ctrl+Shift+Space`، `Ctrl+Alt+Space` و `F9`.
+  - **Start at login**: اجرای TinyDict هنگام ورود به سیستم.
+  - **Recent**: ده متن آخر؛ با کلیک روی هر کدام دوباره درج می‌شود.
+  - **Quit**: خروج.
+- تنظیمات در `%APPDATA%\tinydict\settings.txt` ذخیره می‌شود.
+
+## ساختار مخزن
+
+<div dir="ltr" align="left">
+
+```text
+crates/core/          engine, audio, settings, history, push-to-talk flow (no GUI)
+crates/app/           tray app and platform code (Windows, macOS)
+packaging/            Windows zip and macOS bundle scripts
+tools/tinyasr-ref/    reference transcriber for the acceptance tests
+tools/tinyasr-test-data.sh  downloads and checks the model files
+tests/tinyasr/        test audio and its sources
+vendor/tinyasr/       tinyasr, unchanged
+models.rev            model revision
+models.sha256         model checksums
+```
+
+</div>
+
+## ساخت و آزمون
+
+همهٔ ساخت‌ها و آزمون‌ها روی GitHub Actions اجرا می‌شوند (`.github/workflows/ci.yml`):
+
+- `lint`: اجرای `cargo fmt --check` و `cargo clippy`.
+- `core`: آزمون‌های واحد `crates/core` روی Linux x64 و Linux ARM.
+- `accept`: موتور برنامه باید برای فارسی و انگلیسی دقیقاً همان متنی را بدهد که `tools/tinyasr-ref` می‌دهد؛ روی Linux x64 و Linux ARM.
+- `app`: ساخت `tinydict.exe` و بسته‌بندی `TinyDict-windows-x64.zip`.
+
+با ساختن یک tag به شکل `v*`، فایل zip در صفحهٔ Releases هم منتشر می‌شود.
+
+برای ساخت دستی:
+
+<div dir="ltr" align="left">
+
+```bash
+cargo build -p tinydict --profile ci
+bash tools/tinyasr-test-data.sh fa en-ru-uk
+pwsh packaging/windows/package.ps1
+```
+
+</div>
+
+## مجوز
+
+مجوز GPL-3.0-or-later؛ متن آن در [LICENSE](LICENSE) است. tinyasr فایل‌های مجوز خود را در [vendor/tinyasr](vendor/tinyasr) دارد. منابع صداهای آزمون: [tests/tinyasr/SOURCES.txt](tests/tinyasr/SOURCES.txt).
+
+</div>

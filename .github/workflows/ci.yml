@@ -88,6 +88,8 @@ jobs:
         os: [windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 6
+    permissions:
+      contents: write # only the release step on a v* tag writes
     steps:
       - uses: actions/checkout@v7
       - run: cargo build -p tinydict --profile ci
@@ -130,3 +132,8 @@ jobs:
           retention-days: 3
           compression-level: 0
           if-no-files-found: error
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          files: TinyDict-*.zip
+          fail_on_unmatched_files: true
