@@ -197,7 +197,7 @@ unsafe fn create_window() -> Result<HWND, String> {
         let round = DWMWCP_ROUND;
         DwmSetWindowAttribute(
             window,
-            DWMWA_WINDOW_CORNER_PREFERENCE,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
             (&raw const round).cast(),
             size_of_val(&round) as u32,
         );
