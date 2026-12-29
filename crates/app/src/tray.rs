@@ -1,7 +1,7 @@
 //! The tray icon and its menu (shared by both platforms).
 
 use tinydict_core::engine::{Lang, LangChoice};
-use tinydict_core::settings::{HOTKEY_PRESETS, Settings};
+use tinydict_core::settings::{AUTO_STOP_CHOICES, AfterStop, HOTKEY_PRESETS, Settings};
 use tray_icon::menu::{
     CheckMenuItem, IsMenuItem, Menu, MenuId, MenuItem, PredefinedMenuItem, Submenu,
 };
@@ -12,6 +12,8 @@ pub enum Click {
     Lang(LangChoice),
     Hotkey(String),
     RecordHotkey,
+    AutoStop(u32),
+    AfterStop(AfterStop),
     Autostart,
     Recent(usize),
     Quit,
@@ -23,11 +25,19 @@ const LANGS: [(&str, &str, LangChoice); 3] = [
     ("lang-en", "English", LangChoice::Fixed(Lang::En)),
 ];
 
+const AFTER_STOP: [(&str, &str, AfterStop); 3] = [
+    ("after-paste", "Paste into the app", AfterStop::Paste),
+    ("after-copy", "Copy to clipboard", AfterStop::Copy),
+    ("after-show", "Only show", AfterStop::Show),
+];
+
 pub struct Tray {
     icon: TrayIcon,
     langs: Vec<CheckMenuItem>,
     hotkeys: Vec<CheckMenuItem>,
     current_hotkey: MenuItem,
+    auto_stop: Vec<CheckMenuItem>,
+    after_stop: Vec<CheckMenuItem>,
     autostart: CheckMenuItem,
     recent: Submenu,
 }
@@ -41,6 +51,17 @@ impl Tray {
             .map(|(i, h)| check(&format!("hotkey-{i}"), h))
             .collect();
         let current_hotkey = MenuItem::new("", false, None);
+        let auto_stop: Vec<CheckMenuItem> = AUTO_STOP_CHOICES
+            .iter()
+            .map(|&n| match n {
+                0 => check("autostop-0", "Off"),
+                n => check(&format!("autostop-{n}"), &format!("{n} s")),
+            })
+            .collect();
+        let after_stop: Vec<CheckMenuItem> = AFTER_STOP.iter().map(|a| check(a.0, a.1)).collect();
+        let auto_stop_menu =
+            submenu("Auto stop on silence", &auto_stop).map_err(|e| e.to_string())?;
+        let after_stop_menu = submenu("After stop", &after_stop).map_err(|e| e.to_string())?;
         let autostart = check("autostart", "Start at login");
         let recent = Submenu::new("Recent", true);
 
@@ -57,6 +78,8 @@ impl Tray {
         menu.append_items(&[
             &lang_menu,
             &hotkey_menu,
+            &auto_stop_menu,
+            &after_stop_menu,
             &autostart,
             &recent,
             &PredefinedMenuItem::separator(),
@@ -75,6 +98,8 @@ impl Tray {
             langs,
             hotkeys,
             current_hotkey,
+            auto_stop,
+            after_stop,
             autostart,
             recent,
         };
@@ -90,6 +115,12 @@ impl Tray {
         }
         for (item, hotkey) in self.hotkeys.iter().zip(HOTKEY_PRESETS) {
             item.set_checked(hotkey == settings.hotkey);
+        }
+        for (item, n) in self.auto_stop.iter().zip(AUTO_STOP_CHOICES) {
+            item.set_checked(n == settings.auto_stop);
+        }
+        for (item, (_, _, a)) in self.after_stop.iter().zip(AFTER_STOP) {
+            item.set_checked(a == settings.after_stop);
         }
         self.current_hotkey
             .set_text(format!("Current: {}", settings.hotkey));
@@ -126,6 +157,12 @@ impl Tray {
             .and_then(|i| i.parse::<usize>().ok())
         {
             return HOTKEY_PRESETS.get(i).map(|h| Click::Hotkey(h.to_string()));
+        }
+        if let Some(n) = id.strip_prefix("autostop-").and_then(|n| n.parse().ok()) {
+            return Some(Click::AutoStop(n));
+        }
+        if let Some((_, _, a)) = AFTER_STOP.iter().find(|a| a.0 == id) {
+            return Some(Click::AfterStop(*a));
         }
         match id {
             "hotkey-record" => Some(Click::RecordHotkey),

@@ -90,6 +90,11 @@ impl Mic {
         to_mono_16k(&samples, self.channels, self.rate)
     }
 
+    // shortcut: resamples the whole recording for each call; fine while macOS is paused.
+    pub fn since(&self, start: usize) -> Vec<f32> {
+        self.snapshot().get(start..).unwrap_or_default().to_vec()
+    }
+
     pub fn len(&self) -> usize {
         let frames = lock(&self.samples).len() / self.channels.max(1) as usize;
         frames * 16_000 / self.rate.max(1) as usize

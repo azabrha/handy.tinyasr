@@ -14,7 +14,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tinydict_core::engine::{Engine, LangChoice};
 use tinydict_core::flow::{Action, Event, Flow, MIN_SAMPLES};
 use tinydict_core::history::History;
-use tinydict_core::settings::{DEFAULT_HOTKEY, Settings};
+use tinydict_core::settings::{AfterStop, DEFAULT_HOTKEY, Settings};
+use tinydict_core::silence::Silence;
 use tray::{Click, Tray};
 use tray_icon::menu::MenuEvent;
 
@@ -86,6 +87,10 @@ struct App {
     text: String,
     live_pending: bool,
     live_at: Instant,
+    /// Silence at the end of the recording, for auto stop.
+    silence: Silence,
+    /// Samples already given to `silence`.
+    silence_len: usize,
 }
 
 impl App {
@@ -128,6 +133,8 @@ impl App {
             text: String::new(),
             live_pending: false,
             live_at: Instant::now(),
+            silence: Silence::default(),
+            silence_len: 0,
         };
         // The panel shows at start, so the user sees that the app runs and which key to press.
         match app.hotkeys.register(app.hotkey) {
@@ -176,6 +183,7 @@ impl App {
             self.on_done(done);
         }
         self.live_text();
+        self.auto_stop();
         for click in self.panel.clicks() {
             match click {
                 PanelClick::Stop => {
@@ -202,6 +210,8 @@ impl App {
                 Ok(mic) => {
                     self.mic = Some(mic);
                     self.live_at = Instant::now();
+                    self.silence = Silence::default();
+                    self.silence_len = 0;
                     self.set_text("");
                     self.status(&format!(
                         "Recording... Press {} or Stop to finish.",
@@ -254,6 +264,21 @@ impl App {
         self.live_at = Instant::now();
     }
 
+    /// Stops the recording after `auto_stop` seconds of silence that follow speech.
+    fn auto_stop(&mut self) {
+        let Some(mic) = self.mic.as_ref() else { return };
+        if self.settings.auto_stop == 0 {
+            return;
+        }
+        let new = mic.since(self.silence_len);
+        self.silence_len += new.len();
+        self.silence.push(&new);
+        if self.silence.quiet_secs() >= self.settings.auto_stop as f32 {
+            let samples = self.silence_len;
+            self.on_flow(Event::Stop { samples });
+        }
+    }
+
     fn on_done(&mut self, done: Done) {
         if done.partial {
             self.live_pending = false;
@@ -267,9 +292,16 @@ impl App {
         match done.result {
             Ok(text) if !text.is_empty() => {
                 self.set_text(&text);
-                match platform::paste(&text) {
-                    Ok(()) => self.status("Done. The text is pasted; Copy copies it again."),
-                    Err(e) => self.error(&format!("paste failed: {e}. Use Copy.")),
+                match self.settings.after_stop {
+                    AfterStop::Paste => match platform::paste(&text) {
+                        Ok(()) => self.status("Done. The text is pasted."),
+                        Err(e) => self.error(&format!("paste failed: {e}. Use Copy.")),
+                    },
+                    AfterStop::Copy => {
+                        copy(&text);
+                        self.status("Done. The text is on the clipboard.");
+                    }
+                    AfterStop::Show => self.status("Done. Use Copy to copy the text."),
                 }
                 self.history.push(text);
                 self.tray.set_recent(self.history.items());
@@ -306,6 +338,8 @@ impl App {
     fn on_click(&mut self, click: Click) {
         match click {
             Click::Lang(lang) => self.settings.lang = lang,
+            Click::AutoStop(n) => self.settings.auto_stop = n,
+            Click::AfterStop(a) => self.settings.after_stop = a,
             Click::Hotkey(name) => return self.set_hotkey(name),
             Click::RecordHotkey => match platform::record_hotkey() {
                 Ok(()) => {

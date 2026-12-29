@@ -20,6 +20,9 @@ use windows_sys::Win32::Media::Audio::{
 use windows_sys::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW,
 };
+use windows_sys::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_SYSTEM_AWARE, SetProcessDpiAwarenessContext,
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_KEYBOARD, KEYEVENTF_KEYUP, SendInput, VK_CONTROL, VK_LWIN,
     VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
@@ -31,6 +34,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 pub fn run_loop(mut tick: impl FnMut() -> bool + 'static) -> ! {
     unsafe {
+        // Sharp text on high DPI screens: the panel scales its own sizes (`windows_ui::scale`).
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
         // A thread timer (no window): its WM_TIMER comes with a null hwnd.
         SetTimer(null_mut(), 0, 15, None);
         let mut msg = MSG::default();
@@ -88,7 +93,13 @@ impl Mic {
 
     /// The audio recorded so far, for the live text. The recording goes on.
     pub fn snapshot(&self) -> Vec<f32> {
-        tinydict_core::audio::i16_to_f32(&lock(&self.samples))
+        self.since(0)
+    }
+
+    /// The audio from sample `start` on (16 kHz).
+    pub fn since(&self, start: usize) -> Vec<f32> {
+        let samples = lock(&self.samples);
+        tinydict_core::audio::i16_to_f32(samples.get(start..).unwrap_or_default())
     }
 
     /// The number of samples recorded so far (16 kHz).

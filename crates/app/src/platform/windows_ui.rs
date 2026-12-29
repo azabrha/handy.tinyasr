@@ -9,8 +9,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::{CreateFontW, GetStockObject, HBRUSH};
+use windows_sys::Win32::Graphics::Gdi::{
+    CreateFontW, GetSysColor, GetSysColorBrush, HBRUSH, HDC, HFONT, SetBkColor,
+};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
@@ -18,9 +21,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateWindowExW, DefWindowProcW, HC_ACTION, IDC_ARROW, KBDLLHOOKSTRUCT,
     LoadCursorW, RegisterClassW, SPI_GETWORKAREA, SW_HIDE, SW_SHOWNOACTIVATE, SendMessageW,
     SetWindowTextW, SetWindowsHookExW, ShowWindow, SystemParametersInfoW, UnhookWindowsHookEx,
-    WH_KEYBOARD_LL, WM_CLOSE, WM_COMMAND, WM_KEYDOWN, WM_SETFONT, WM_SYSKEYDOWN, WNDCLASSW,
-    WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_NOACTIVATE, WS_EX_RTLREADING, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP, WS_SYSMENU, WS_VISIBLE, WS_VSCROLL,
+    WH_KEYBOARD_LL, WM_CLOSE, WM_COMMAND, WM_CTLCOLORSTATIC, WM_KEYDOWN, WM_SETFONT, WM_SYSKEYDOWN,
+    WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_NOACTIVATE, WS_EX_RTLREADING,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_SYSMENU, WS_VISIBLE, WS_VSCROLL,
 };
 
 use super::PanelClick;
@@ -30,15 +33,28 @@ const ES_RIGHT: u32 = 0x0002;
 const ES_MULTILINE: u32 = 0x0004;
 const ES_READONLY: u32 = 0x0800;
 const BS_PUSHBUTTON: u32 = 0x0000;
-const COLOR_BTNFACE: usize = 15;
-const DEFAULT_GUI_FONT: i32 = 17;
+const COLOR_WINDOW: i32 = 5;
 
 const ID_STOP: usize = 1;
 const ID_COPY: usize = 2;
 const ID_CLOSE: usize = 3;
 
+/// Panel size at 96 DPI; `scale` makes it bigger on high DPI screens.
 const WIDTH: i32 = 480;
 const HEIGHT: i32 = 240;
+
+/// Pixels at 96 DPI to pixels at the system DPI (the process is DPI aware, see `run_loop`).
+fn scale(px: i32) -> i32 {
+    let dpi = unsafe { GetDpiForSystem() }.max(96) as i32;
+    px * dpi / 96
+}
+
+/// Segoe UI (it has Persian letters) at `points`; 5 is CLEARTYPE_QUALITY.
+fn font(points: i32) -> HFONT {
+    let face = wide("Segoe UI");
+    let height = -scale(points * 96 / 72);
+    unsafe { CreateFontW(height, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr()) }
+}
 
 /// Button clicks, written by the window procedure and read by `Panel::clicks`.
 static CLICKS: Mutex<Vec<PanelClick>> = Mutex::new(Vec::new());
@@ -64,7 +80,7 @@ impl Panel {
                 lpfnWndProc: Some(panel_proc),
                 hInstance: instance,
                 hCursor: LoadCursorW(null_mut(), IDC_ARROW),
-                hbrBackground: (COLOR_BTNFACE + 1) as HBRUSH,
+                hbrBackground: (COLOR_WINDOW + 1) as usize as HBRUSH,
                 lpszClassName: class.as_ptr(),
                 ..std::mem::zeroed()
             };
@@ -77,7 +93,11 @@ impl Panel {
             // Bottom right of the work area (the screen without the taskbar).
             let mut area: RECT = std::mem::zeroed();
             SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut area).cast(), 0);
-            let (x, y) = (area.right - WIDTH - 24, area.bottom - HEIGHT - 24);
+            let (width, height) = (scale(WIDTH), scale(HEIGHT));
+            let (x, y) = (
+                area.right - width - scale(24),
+                area.bottom - height - scale(24),
+            );
             let title = wide("tinydict");
             let window = CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
@@ -86,8 +106,8 @@ impl Panel {
                 WS_POPUP | WS_CAPTION | WS_SYSMENU,
                 x,
                 y,
-                WIDTH,
-                HEIGHT,
+                width,
+                height,
                 null_mut(),
                 null_mut(),
                 instance,
@@ -108,10 +128,10 @@ impl Panel {
                         class.as_ptr(),
                         empty.as_ptr(),
                         WS_CHILD | style,
-                        rect.0,
-                        rect.1,
-                        rect.2,
-                        rect.3,
+                        scale(rect.0),
+                        scale(rect.1),
+                        scale(rect.2),
+                        scale(rect.3),
                         window,
                         id as *mut c_void,
                         instance,
@@ -130,7 +150,7 @@ impl Panel {
             );
             let text_ltr = child("EDIT", text_style | WS_VISIBLE, 0, 0, (12, 32, w, 120));
             let buttons = [(ID_STOP, "Stop"), (ID_COPY, "Copy"), (ID_CLOSE, "Close")];
-            let gui_font = GetStockObject(DEFAULT_GUI_FONT);
+            let ui_font = font(10);
             for (i, (id, label)) in buttons.into_iter().enumerate() {
                 let button = child(
                     "BUTTON",
@@ -140,14 +160,12 @@ impl Panel {
                     (12 + i as i32 * 110, 162, 100, 30),
                 );
                 SetWindowTextW(button, wide(label).as_ptr());
-                SendMessageW(button, WM_SETFONT, gui_font as WPARAM, 0);
+                SendMessageW(button, WM_SETFONT, ui_font as WPARAM, 0);
             }
-            SendMessageW(status, WM_SETFONT, gui_font as WPARAM, 0);
-            // Segoe UI has Persian letters. Height -18 is about 13.5 pt; 5 is CLEARTYPE_QUALITY.
-            let face = wide("Segoe UI");
-            let font = CreateFontW(-18, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr());
+            SendMessageW(status, WM_SETFONT, ui_font as WPARAM, 0);
+            let text_font = font(13);
             for text in [text_rtl, text_ltr] {
-                SendMessageW(text, WM_SETFONT, font as WPARAM, 0);
+                SendMessageW(text, WM_SETFONT, text_font as WPARAM, 0);
             }
             Ok(Panel {
                 window,
@@ -207,6 +225,11 @@ unsafe extern "system" fn panel_proc(
         },
         // The title bar X hides the panel; the window lives as long as the app.
         WM_CLOSE => Some(PanelClick::Close),
+        // The status line and the read-only text boxes: white, like the panel.
+        WM_CTLCOLORSTATIC => unsafe {
+            SetBkColor(wparam as HDC, GetSysColor(COLOR_WINDOW));
+            return GetSysColorBrush(COLOR_WINDOW) as LRESULT;
+        },
         _ => None,
     };
     match click {

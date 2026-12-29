@@ -58,11 +58,28 @@ pub fn hotkey_from_vk(vk: u16, ctrl: bool, shift: bool, alt: bool, win: bool) ->
     Some(name)
 }
 
+/// What happens to the text after a recording.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AfterStop {
+    /// Paste into the focused app (the clipboard gets its old text back).
+    Paste,
+    /// Put the text on the clipboard only.
+    Copy,
+    /// Show it in the panel only.
+    Show,
+}
+
+/// The "auto stop on silence" choices in seconds; 0 is off.
+pub const AUTO_STOP_CHOICES: [u32; 5] = [0, 1, 2, 3, 5];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub lang: LangChoice,
     pub hotkey: String,
     pub autostart: bool,
+    /// Seconds of silence after speech that stop the recording; 0 is off.
+    pub auto_stop: u32,
+    pub after_stop: AfterStop,
 }
 
 impl Default for Settings {
@@ -71,13 +88,16 @@ impl Default for Settings {
             lang: LangChoice::Auto,
             hotkey: DEFAULT_HOTKEY.to_string(),
             autostart: false,
+            auto_stop: 0,
+            after_stop: AfterStop::Paste,
         }
     }
 }
 
 impl Settings {
     /// Reads `lang=auto|fa|en`, `hotkey=<Mod+Key>` (for example `Ctrl+Shift+B`),
-    /// `autostart=true|false`. A missing file or a bad value gives the default for that value.
+    /// `autostart=true|false`, `auto_stop=<one of AUTO_STOP_CHOICES>`,
+    /// `after_stop=paste|copy|show`. A missing file or a bad value gives the default for that value.
     /// Old hotkey names such as `ctrl-shift-space` are bad values, so they give the default.
     pub fn load(path: &Path) -> Settings {
         let mut s = Settings::default();
@@ -93,6 +113,14 @@ impl Settings {
                 ("hotkey", v) if valid_hotkey(v) => s.hotkey = v.to_string(),
                 ("autostart", "true") => s.autostart = true,
                 ("autostart", "false") => s.autostart = false,
+                ("auto_stop", v) => {
+                    if let Some(&n) = AUTO_STOP_CHOICES.iter().find(|n| n.to_string() == v) {
+                        s.auto_stop = n;
+                    }
+                }
+                ("after_stop", "paste") => s.after_stop = AfterStop::Paste,
+                ("after_stop", "copy") => s.after_stop = AfterStop::Copy,
+                ("after_stop", "show") => s.after_stop = AfterStop::Show,
                 _ => {}
             }
         }
@@ -110,9 +138,14 @@ impl Settings {
             std::fs::create_dir_all(dir)
                 .map_err(|e| format!("cannot create settings folder {}: {e}", dir.display()))?;
         }
+        let after_stop = match self.after_stop {
+            AfterStop::Paste => "paste",
+            AfterStop::Copy => "copy",
+            AfterStop::Show => "show",
+        };
         let text = format!(
-            "lang={lang}\nhotkey={hotkey}\nautostart={}\n",
-            self.autostart
+            "lang={lang}\nhotkey={hotkey}\nautostart={}\nauto_stop={}\nafter_stop={after_stop}\n",
+            self.autostart, self.auto_stop
         );
         std::fs::write(path, text)
             .map_err(|e| format!("cannot write settings file {}: {e}", path.display()))
@@ -140,6 +173,8 @@ mod tests {
             lang: LangChoice::Fixed(Lang::En),
             hotkey: "F9".to_string(),
             autostart: true,
+            auto_stop: 5,
+            after_stop: AfterStop::Copy,
         };
         s.save(&path).unwrap();
         assert_eq!(Settings::load(&path), s);
@@ -147,6 +182,8 @@ mod tests {
             lang: LangChoice::Fixed(Lang::Fa),
             hotkey: "Ctrl+Alt+K".to_string(),
             autostart: false,
+            auto_stop: 1,
+            after_stop: AfterStop::Show,
         };
         s2.save(&path).unwrap();
         assert_eq!(Settings::load(&path), s2);
@@ -178,6 +215,20 @@ mod tests {
             std::fs::write(&path, format!("hotkey={bad}\n")).unwrap();
             assert_eq!(Settings::load(&path).hotkey, DEFAULT_HOTKEY, "{bad:?}");
         }
+        // Auto stop must be one of the choices; after_stop must be a known word.
+        for bad in [
+            "auto_stop=4",
+            "auto_stop=-1",
+            "auto_stop=x",
+            "after_stop=PASTE",
+            "after_stop=",
+        ] {
+            std::fs::write(&path, format!("{bad}\n")).unwrap();
+            assert_eq!(Settings::load(&path), Settings::default(), "{bad:?}");
+        }
+        std::fs::write(&path, "auto_stop=3\nafter_stop=show\n").unwrap();
+        let s = Settings::load(&path);
+        assert_eq!((s.auto_stop, s.after_stop), (3, AfterStop::Show));
         // A valid custom hotkey is kept as written.
         std::fs::write(&path, "hotkey=Ctrl+Shift+F12\n").unwrap();
         assert_eq!(Settings::load(&path).hotkey, "Ctrl+Shift+F12");

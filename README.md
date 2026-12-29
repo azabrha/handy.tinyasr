@@ -39,6 +39,9 @@ The app lives in the system tray. A small panel shows the status and the text wh
   - **Language**: `Auto (fa/en)` (detect Persian or English), `Persian`, `English`.
   - **Hotkey**: `Ctrl+Shift+B`, `Ctrl+Shift+Space`, `Ctrl+Alt+Space`, `F9`, or
     **Record a new hotkey...**: press the keys you want (Esc cancels).
+  - **Auto stop on silence**: `Off`, `1 s`, `2 s`, `3 s`, `5 s`. The recording stops after this
+    much silence that follows speech.
+  - **After stop**: `Paste into the app` (default), `Copy to clipboard`, or `Only show` in the panel.
   - **Start at login**: start TinyDict when you log in.
   - **Recent**: the last 10 texts; click one to copy it.
   - **Quit**.

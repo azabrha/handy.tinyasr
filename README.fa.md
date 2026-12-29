@@ -45,6 +45,9 @@ TinyDict یک برنامهٔ کوچک دیکته برای فارسی و انگل
   - **Language**: گزینهٔ `Auto (fa/en)` (تشخیص خودکار فارسی یا انگلیسی)، `Persian` و `English`.
   - **Hotkey**: یکی از `Ctrl+Shift+B`، `Ctrl+Shift+Space`، `Ctrl+Alt+Space` و `F9`، یا
     **Record a new hotkey...**: کلیدهای دلخواه را فشار دهید (Esc لغو می‌کند).
+  - **Auto stop on silence**: یکی از `Off`، `1 s`، `2 s`، `3 s` و `5 s`. ضبط پس از این مقدار
+    سکوت (بعد از صحبت) خودکار متوقف می‌شود.
+  - **After stop**: یکی از `Paste into the app` (پیش‌فرض)، `Copy to clipboard` یا `Only show` (فقط نمایش در پنل).
   - **Start at login**: اجرای TinyDict هنگام ورود به سیستم.
   - **Recent**: ده متن آخر؛ با کلیک روی هر کدام کپی می‌شود.
   - **Quit**: خروج.
