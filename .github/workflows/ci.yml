@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15]
+        os: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 4
     steps:
@@ -37,13 +37,14 @@ jobs:
       - run: cargo nextest run -p tinydict-core --cargo-profile ci --lib --no-tests=pass
 
   # Exact match with tools/tinyasr-ref, one job per model and CPU family
-  # (x86_64 kernels on ubuntu, as on Windows x64; aarch64 kernels on macOS).
+  # (x86_64 kernels as on Windows x64; aarch64 kernels as on Apple silicon).
+  # macOS runners are paused for now: the aarch64 kernels run on Linux ARM.
   accept:
     strategy:
       fail-fast: false
       matrix:
         lang: [fa, en]
-        os: [ubuntu-latest, macos-15]
+        os: [ubuntu-latest, ubuntu-24.04-arm]
         include:
           - lang: fa
             model: fa
@@ -83,7 +84,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest]
+        # macos-15 is paused for now (no macOS build is shipped yet).
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 6
     steps:
