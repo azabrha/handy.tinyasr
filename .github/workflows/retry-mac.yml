@@ -1,0 +1,46 @@
+name: retry macOS
+
+# GitHub cancels a macOS job when it finds no free runner for about 15 minutes
+# ("The job was not acquired by Runner of type hosted even after multiple attempts").
+# Then the release does not run either. This workflow runs the cancelled jobs of the newest
+# main run again (the release follows), up to 10 attempts. Real failures are not retried.
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    if: >-
+      contains(fromJSON('["cancelled","failure"]'), github.event.workflow_run.conclusion)
+      && github.event.workflow_run.run_attempt < 10
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: run the macOS job again if it got no runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          # A newer push cancels old runs on purpose: those stay cancelled.
+          main=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          if [ "$main" != "$SHA" ]; then
+            echo "== run $RUN is for $SHA, main is $main: not the newest, no retry"
+            exit 0
+          fi
+          # Cancelled with no runner name: the job never started on a machine.
+          lost=$(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs" --paginate \
+            --jq '.jobs[] | select((.name | startswith("app (macos")) and .conclusion == "cancelled" and ((.runner_name // "") == "")) | .name')
+          if [ -z "$lost" ]; then
+            echo "== attempt $ATTEMPT of run $RUN: no macOS job without a runner, no retry"
+            exit 0
+          fi
+          echo "== attempt $ATTEMPT of run $RUN: '$lost' got no runner, run the failed jobs again"
+          gh run rerun "$RUN" --failed

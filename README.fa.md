@@ -113,6 +113,7 @@ models.sha256         model checksums
 - `app`: ساخت `tinydict.exe` و بسته‌بندی `TinyDict-windows-x64.zip` (Windows)، و ساخت، امضا و فشرده‌سازی `TinyDict.app` (`TinyDict-macos-arm64.zip`، macOS).
 
 - `release`: وقتی همهٔ کارها روی `main` موفق شوند، فایل zip با نسخهٔ patch بعدی (`v1.0.1`، `v1.0.2`، ...) در صفحهٔ Releases منتشر می‌شود. اجرای ناموفق هیچ نسخه‌ای مصرف نمی‌کند. کار `app` همین نسخه را داخل برنامه قرار می‌دهد (`TINYDICT_VERSION`). ریلیز برای به‌روزرسانی خودکار، فایل‌های `tinydict-windows-x64.exe` و `models.sha256` را هم دارد.
+- `retry macOS` (`.github/workflows/retry-mac.yml`): وقتی گیت‌هاب کار macOS را به دلیل نبودن ماشین آزاد لغو کند، این workflow کارهای لغوشدهٔ آخرین اجرای `main` را دوباره اجرا می‌کند (حداکثر ۱۰ بار) تا ریلیز همچنان منتشر شود.
 
 برای ساخت دستی:
 

@@ -115,6 +115,9 @@ All builds and tests run on GitHub Actions (`.github/workflows/ci.yml`):
   with the next patch version (`v1.0.1`, `v1.0.2`, ...). A failed run uses no version.
   The `app` job builds this version into the program (`TINYDICT_VERSION`). The release also
   has `tinydict-windows-x64.exe` and `models.sha256` for the self-update.
+- `retry macOS` (`.github/workflows/retry-mac.yml`): when GitHub cancels the macOS job because
+  it found no free runner, this workflow runs the cancelled jobs of the newest `main` run again
+  (up to 10 attempts), so the release still comes.
 
 To build by hand:
 
