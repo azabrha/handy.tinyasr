@@ -43,8 +43,9 @@
   button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   button.icon { background: transparent; padding: 5px; border-radius: 6px; }
   button.icon:hover { background: var(--hover); }
+  #back { padding: 4px 10px; }
   svg { width: 16px; height: 16px; flex: none; }
-  main, #settings { flex: 1; display: flex; flex-direction: column; padding: 0 14px 12px; min-height: 0; }
+  main { flex: 1; display: flex; flex-direction: column; padding: 0 14px 12px; min-height: 0; }
   #text {
     flex: 1; overflow-y: auto; background: var(--field); border-radius: 10px;
     padding: 10px 12px; font-size: 15px; line-height: 1.6; user-select: text; white-space: pre-wrap;
@@ -56,17 +57,37 @@
   #record:hover:not(:disabled) { filter: brightness(1.08); background: var(--red); }
   #record.stop { background: var(--fg); color: var(--bg); }
   .hint { margin-inline-start: auto; color: var(--muted); font-size: 12px; }
-  #settings { overflow-y: auto; gap: 10px; }
-  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .row label { color: var(--fg); }
+
+  #settings { flex: 1; display: flex; min-height: 0; border-top: 1px solid var(--line); }
+  nav { width: 150px; padding: 10px 8px; border-inline-end: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
+  nav button { background: transparent; color: var(--muted); justify-content: flex-start; }
+  nav button.on { background: var(--hover); color: var(--fg); box-shadow: inset 3px 0 0 var(--accent); }
+  .pane { flex: 1; padding: 14px 18px; overflow-y: auto; }
+  h3 { margin: 0 0 10px; font-size: 15px; }
+  .group { background: var(--field); border-radius: 10px; padding: 2px 12px; margin-bottom: 10px; }
+  .row { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line); gap: 12px; }
+  .row:last-child { border-bottom: 0; }
+  .row small { display: block; color: var(--muted); font-size: 11.5px; }
   select {
-    font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line);
-    border-radius: 8px; padding: 5px 8px; min-width: 170px;
+    font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line);
+    border-radius: 7px; padding: 4px 8px; min-width: 180px;
   }
-  .checks { display: flex; gap: 12px; flex-wrap: wrap; }
-  .checks label { display: inline-flex; align-items: center; gap: 4px; }
-  input[type=checkbox] { accent-color: var(--accent); }
-  .small { font-size: 12px; color: var(--muted); }
+  .key { background: transparent; border: 1px solid transparent; padding: 3px 6px; gap: 5px; }
+  .key:hover:not(:disabled) { background: transparent; border-color: var(--line); }
+  .key.wait { border-color: var(--accent); color: var(--accent); padding: 5px 10px; }
+  kbd { background: var(--bg); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 7px; font: 12px "Segoe UI", sans-serif; }
+  /* A checkbox drawn as a switch. */
+  input.switch {
+    appearance: none; width: 34px; height: 18px; border-radius: 9px; background: var(--line);
+    position: relative; margin: 0; cursor: pointer; flex: none; transition: background .12s;
+  }
+  input.switch::after {
+    content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px;
+    border-radius: 50%; background: #fff; transition: left .12s;
+  }
+  input.switch:checked { background: var(--accent); }
+  input.switch:checked::after { left: 18px; }
+  .foot { color: var(--muted); font-size: 11.5px; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -75,18 +96,19 @@
   <span class="dot" id="dot"></span>
   <span class="title">tinydict</span>
   <span id="status"></span>
+  <button id="back" hidden>&larr; Back</button>
   <button class="icon" id="gear" title="Settings" aria-label="Settings">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
   </button>
-  <button class="icon" id="close" title="Close" aria-label="Close">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  <button class="icon" id="close" title="Hide" aria-label="Hide">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 12h12"/></svg>
   </button>
 </header>
 
 <main id="main">
   <div id="text" data-empty=""></div>
   <footer>
-    <button id="record"><svg id="recIcon" viewBox="0 0 24 24"></svg><span id="recLabel">Record</span></button>
+    <button id="record"><svg id="recIcon" viewBox="0 0 24 24"></svg><span id="recLabel">Listen</span></button>
     <button id="copy" title="Copy the text">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><span id="copyLabel">Copy</span>
     </button>
@@ -98,35 +120,65 @@
 </main>
 
 <section id="settings" hidden>
-  <div class="row"><label for="lang">Language</label>
-    <select id="lang" data-key="lang">
-      <option value="auto">Auto (Persian / English)</option>
-      <option value="fa">Persian</option>
-      <option value="en">English</option>
-    </select></div>
-  <div class="row"><label for="hotkey">Hotkey</label>
-    <span><select id="hotkey" data-key="hotkey"></select>
-    <button id="recordHotkey" title="Press the keys you want">Record</button></span></div>
-  <div class="row"><label for="auto_stop">Auto stop on silence</label>
-    <select id="auto_stop" data-key="auto_stop"></select></div>
-  <div class="row"><label for="after_stop">After stop</label>
-    <select id="after_stop" data-key="after_stop">
-      <option value="paste">Paste into the app</option>
-      <option value="copy">Copy to clipboard</option>
-      <option value="show">Only show</option>
-    </select></div>
-  <div class="row"><label for="beam">Accuracy / speed</label>
-    <select id="beam" data-key="beam"></select></div>
-  <div class="row"><label>Panel buttons</label>
-    <span class="checks" id="buttons">
-      <label><input type="checkbox" value="record">Record</label>
-      <label><input type="checkbox" value="copy">Copy</label>
-      <label><input type="checkbox" value="paste">Paste</label>
-      <label><input type="checkbox" value="settings">Settings</label>
-    </span></div>
-  <div class="row"><label for="autostart">Start at login</label>
-    <input type="checkbox" id="autostart"></div>
-  <div class="row"><span class="small">Saved at once.</span><button id="back">Done</button></div>
+  <nav id="nav">
+    <button data-pane="general" class="on">General</button>
+    <button data-pane="recording">Recording</button>
+    <button data-pane="shortcuts">Shortcuts</button>
+    <button data-pane="panel">Panel</button>
+  </nav>
+  <div class="pane" id="general">
+    <h3>General</h3>
+    <div class="group">
+      <div class="row"><label for="autostart">Start at login<small>Run tinydict when you sign in to Windows.</small></label>
+        <input type="checkbox" class="switch" id="autostart"></div>
+    </div>
+  </div>
+  <div class="pane" id="recording" hidden>
+    <h3>Recording</h3>
+    <div class="group">
+      <div class="row"><label for="lang">Language<small>Auto picks Persian or English for each recording.</small></label>
+        <select id="lang" data-key="lang">
+          <option value="auto">Auto (Persian / English)</option>
+          <option value="fa">Persian</option>
+          <option value="en">English</option>
+        </select></div>
+      <div class="row"><label for="beam">Accuracy / speed<small>Beam 4 was the most accurate in our tests.</small></label>
+        <select id="beam" data-key="beam"></select></div>
+    </div>
+    <div class="group">
+      <div class="row"><label for="auto_stop">Auto stop on silence<small>Stop when you are quiet this long.</small></label>
+        <select id="auto_stop" data-key="auto_stop"></select></div>
+      <div class="row"><label for="after_stop">After stop<small>What happens with the text.</small></label>
+        <select id="after_stop" data-key="after_stop">
+          <option value="paste">Paste into the app</option>
+          <option value="copy">Copy to clipboard</option>
+          <option value="show">Only show</option>
+        </select></div>
+    </div>
+  </div>
+  <div class="pane" id="shortcuts" hidden>
+    <h3>Shortcuts</h3>
+    <div class="group">
+      <div class="row"><span>Dictate<small>Start and stop listening, from any app.</small></span>
+        <button class="key" data-hotkey="hotkey"></button></div>
+      <div class="row"><span>Show / hide panel<small>Hide the panel or bring it back, from any app.</small></span>
+        <button class="key" data-hotkey="panel_hotkey"></button></div>
+    </div>
+    <div class="foot">Click a shortcut, then press the new keys.</div>
+  </div>
+  <div class="pane" id="panel" hidden>
+    <h3>Panel</h3>
+    <div class="group" id="buttons">
+      <div class="row"><label for="b-record">Listen / Stop button</label>
+        <input type="checkbox" class="switch" id="b-record" value="record"></div>
+      <div class="row"><label for="b-copy">Copy button<small>Enabled when there is text.</small></label>
+        <input type="checkbox" class="switch" id="b-copy" value="copy"></div>
+      <div class="row"><label for="b-paste">Paste button<small>Pastes into the app you work in.</small></label>
+        <input type="checkbox" class="switch" id="b-paste" value="paste"></div>
+      <div class="row"><label for="b-settings">Settings button<small>Settings is also in the tray menu.</small></label>
+        <input type="checkbox" class="switch" id="b-settings" value="settings"></div>
+    </div>
+  </div>
 </section>
 
 <script>
@@ -134,17 +186,26 @@
   const send = m => window.ipc.postMessage(m);
   const REC = '<circle cx="12" cy="12" r="6" fill="currentColor"/>';
   const STOP = '<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>';
-  let state = null;
-  // The same words as beam_label in tray.rs.
   const beamLabel = b => b === "1" ? "Less accurate (beam 1)" : b === "4" ? "Default (beam 4)" : "Beam " + b;
+  const keys = name => name.split("+").map(k => "<kbd>" + k.replace(/[<&]/g, "") + "</kbd>").join("");
 
   // Not named showSettings: a top-level function is also window.showSettings, and the line
   // below would replace it with a function that calls itself.
   function setView(settings) {
     $("settings").hidden = !settings;
     $("main").hidden = settings;
+    $("back").hidden = !settings;
+    $("gear").hidden = settings || !shown.includes("settings");
+    // The window grows for the settings and shrinks back (see windows_ui.rs).
+    send(settings ? "view:settings" : "view:main");
   }
   window.showSettings = () => setView(true);
+  let shown = ["settings"];
+
+  function showPane(name) {
+    for (const b of $("nav").children) b.classList.toggle("on", b.dataset.pane === name);
+    for (const p of document.querySelectorAll(".pane")) p.hidden = p.id !== name;
+  }
 
   function options(select, values, labels, current) {
     const list = values.includes(current) ? values : [current, ...values];
@@ -158,7 +219,6 @@
   }
 
   window.render = s => {
-    state = s;
     const set = s.settings;
     $("status").textContent = s.status;
     $("status").className = s.error ? "error" : "";
@@ -167,28 +227,33 @@
       $("text").textContent = s.text;
       $("text").scrollTop = $("text").scrollHeight;
     }
-    $("text").dataset.empty = "Press " + set.hotkey + " and speak.";
+    // The hint shows only while nothing happens; the status line says what goes on.
+    $("text").dataset.empty = s.recording || s.busy ? "" : "Press " + set.hotkey + " and speak.";
     $("hint").textContent = set.hotkey;
+    $("close").title = "Hide (" + set.panel_hotkey + ")";
     $("recIcon").innerHTML = s.recording ? STOP : REC;
-    $("recLabel").textContent = s.recording ? "Stop" : s.busy ? "Working..." : "Record";
+    $("recLabel").textContent = s.recording ? "Stop" : s.busy ? "Working..." : "Listen";
     $("record").className = s.recording ? "stop" : "";
     $("record").disabled = s.busy;
     const hasText = s.text.trim() !== "" && !s.recording;
     $("copy").disabled = !hasText;
     $("paste").disabled = !hasText;
-    const shown = set.buttons.split(",");
+    shown = set.buttons.split(",");
     $("record").hidden = !shown.includes("record");
     $("copy").hidden = !shown.includes("copy");
     $("paste").hidden = !shown.includes("paste");
-    $("gear").hidden = !shown.includes("settings");
+    $("gear").hidden = !$("settings").hidden || !shown.includes("settings");
     $("lang").value = set.lang;
-    options($("hotkey"), s.hotkeyPresets, null, set.hotkey);
     options($("auto_stop"), s.autoStopChoices, v => v === "0" ? "Off" : v + " s", set.auto_stop);
     $("after_stop").value = set.after_stop;
     options($("beam"), s.beamChoices, beamLabel, set.beam);
     for (const box of $("buttons").querySelectorAll("input")) box.checked = shown.includes(box.value);
     $("autostart").checked = set.autostart === "true";
-    $("recordHotkey").textContent = s.recordingHotkey ? "Press keys..." : "Record";
+    for (const b of document.querySelectorAll("[data-hotkey]")) {
+      const waiting = s.recordingHotkey === b.dataset.hotkey;
+      b.className = waiting ? "key wait" : "key";
+      b.innerHTML = waiting ? "Press new keys... (Esc cancels)" : keys(set[b.dataset.hotkey]);
+    }
   };
 
   for (const select of document.querySelectorAll("select[data-key]")) {
@@ -199,6 +264,10 @@
     send("set:buttons=" + on.join(","));
   });
   $("autostart").addEventListener("change", e => send("set:autostart=" + e.target.checked));
+  for (const b of document.querySelectorAll("[data-hotkey]")) {
+    b.onclick = () => send("record-hotkey:" + b.dataset.hotkey);
+  }
+  for (const b of $("nav").children) b.onclick = () => showPane(b.dataset.pane);
   $("record").onclick = () => send("record");
   $("copy").onclick = () => {
     send("copy");
@@ -209,7 +278,6 @@
   $("close").onclick = () => send("close");
   $("gear").onclick = () => setView(true);
   $("back").onclick = () => setView(false);
-  $("recordHotkey").onclick = () => send("record-hotkey");
   // Drag the panel by its header (not by its buttons).
   $("drag").addEventListener("mousedown", e => {
     if (e.button === 0 && !e.target.closest("button")) send("drag");

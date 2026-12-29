@@ -41,23 +41,26 @@ TinyDict یک برنامهٔ کوچک دیکته برای فارسی و انگل
   دوباره آن را بزنید یا روی **Stop** کلیک کنید.
 - پنل (یک صفحهٔ HTML در WebView2، روشن یا تیره مانند Windows) وضعیت و متن زنده را نشان می‌دهد که
   تقریباً هر یک ثانیه به‌روز می‌شود. دکمه‌های آن:
-  - **Record** ضبط را شروع می‌کند و در طول ضبط به **Stop** تبدیل می‌شود.
+  - **Listen** ضبط را شروع می‌کند و در طول ضبط به **Stop** تبدیل می‌شود.
   - **Copy** و **Paste** وقتی متنی هست فعال‌اند. **Paste** متن را در برنامه‌ای که با آن کار می‌کنید درج می‌کند.
-  - نماد چرخ‌دنده تنظیمات را باز می‌کند و **X** (یا Esc) پنل را پنهان می‌کند.
-- منوی tray: **Show panel**، **Settings**، **Recent** (ده متن آخر؛ با کلیک کپی می‌شود) و **Quit**.
-- تنظیمات (در پنل و در منوی **Settings** در tray):
-  - **Language**: گزینهٔ `Auto (fa/en)` (تشخیص خودکار فارسی یا انگلیسی)، `Persian` و `English`.
-  - **Hotkey**: یکی از `Ctrl+Shift+B`، `Ctrl+Shift+Space`، `Ctrl+Alt+Space` و `F9`، یا ضبط یک کلید
-    تازه: کلیدهای دلخواه را فشار دهید (Esc لغو می‌کند).
-  - **Auto stop on silence**: یکی از `Off`، `1 s`، `2 s`، `3 s` و `5 s`. ضبط پس از این مقدار
+  - نماد چرخ‌دنده تنظیمات را باز می‌کند و **-** (یا Esc) پنل را پنهان می‌کند. `Ctrl+Shift+M` از هر
+    برنامه‌ای پنل را پنهان یا دوباره آشکار می‌کند.
+- منوی tray: **Show panel**، **Settings** (باز کردن تنظیمات)، **Recent** (ده متن آخر؛ با کلیک کپی
+  می‌شود) و **Quit**.
+- تنظیمات: پنجره بزرگ‌تر می‌شود و چهار دسته نشان می‌دهد. تغییرات بی‌درنگ ذخیره می‌شوند.
+  - **General** > **Start at login**: اجرای TinyDict هنگام ورود به سیستم.
+  - **Recording** > **Language**: گزینهٔ `Auto (Persian / English)` (تشخیص خودکار فارسی یا
+    انگلیسی)، `Persian` و `English`.
+  - **Recording** > **Auto stop on silence**: یکی از `Off`، `1 s`، `2 s`، `3 s` و `5 s`. ضبط پس از این مقدار
     سکوت (بعد از صحبت) خودکار متوقف می‌شود.
-  - **After stop**: یکی از `Paste into the app` (پیش‌فرض)، `Copy to clipboard` یا `Only show` (فقط نمایش در پنل).
-  - **Accuracy / speed**: پهنای beam در tinyasr، یکی از `1`، `2` یا `4` (پیش‌فرض). اندازه‌گیری روی صداهای
+  - **Recording** > **After stop**: یکی از `Paste into the app` (پیش‌فرض)، `Copy to clipboard` یا `Only show` (فقط نمایش در پنل).
+  - **Recording** > **Accuracy / speed**: پهنای beam در tinyasr، یکی از `1`، `2` یا `4` (پیش‌فرض). اندازه‌گیری روی صداهای
     آزمون: WER انگلیسی با beam 1 برابر ۱۱٪ و با beam 2 یا 4 برابر ۹٪ است؛ فارسی در همه ۴٪.
     beam 1 سریع‌تر هم نبود، پس `4` بهترین انتخاب است.
     beam 8 ارائه نمی‌شود، چون از beam 4 دقیق‌تر نبود.
-  - **Panel buttons**: نمایش یا پنهان کردن دکمه‌های Record، Copy، Paste و Settings.
-  - **Start at login**: اجرای TinyDict هنگام ورود به سیستم.
+  - **Shortcuts** > **Dictate** (پیش‌فرض `Ctrl+Shift+B`) و **Show / hide panel** (پیش‌فرض
+    `Ctrl+Shift+M`): روی یکی کلیک کنید و کلیدهای تازه را فشار دهید (Esc لغو می‌کند). این دو باید متفاوت باشند.
+  - **Panel**: نمایش یا پنهان کردن دکمه‌های Listen، Copy، Paste و Settings.
 - تنظیمات در `%APPDATA%\tinydict\settings.txt` ذخیره می‌شود.
 - خطاها در فایل `tinydict.log` کنار `tinydict.exe` نوشته می‌شوند.
 - پنل به WebView2 Runtime نیاز دارد که بخشی از Windows 11 و Windows 10 به‌روز است.
@@ -73,6 +76,7 @@ packaging/            Windows zip and macOS bundle scripts
 tools/tinyasr-ref/    reference transcriber for the acceptance tests
 tools/tinyasr-test-data.sh  downloads and checks the model files
 tests/tinyasr/        test audio and its sources
+tests/panel/          tests of the panel page (Node.js, jsdom)
 vendor/tinyasr/       tinyasr, unchanged
 models.rev            model revision
 models.sha256         model checksums
@@ -85,6 +89,7 @@ models.sha256         model checksums
 همهٔ ساخت‌ها و آزمون‌ها روی GitHub Actions اجرا می‌شوند (`.github/workflows/ci.yml`):
 
 - `lint`: اجرای `cargo fmt --check` و `cargo clippy`.
+- `panel`: آزمون صفحهٔ پنل (`crates/app/src/panel.html`) در jsdom (`tests/panel`).
 - `core`: آزمون‌های واحد `crates/core` روی Linux x64 و Linux ARM.
 - `accept`: موتور برنامه باید برای فارسی و انگلیسی دقیقاً همان متنی را بدهد که `tools/tinyasr-ref` می‌دهد؛ روی Linux x64 و Linux ARM.
 - `app`: ساخت `tinydict.exe` و بسته‌بندی `TinyDict-windows-x64.zip`.

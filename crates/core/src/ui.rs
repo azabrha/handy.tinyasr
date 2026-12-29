@@ -1,18 +1,20 @@
 //! The messages between the app and its HTML panel: commands in, state out (JSON).
 //! No serde: the state is small, and `json_string` escapes every string.
 
-use crate::settings::{AUTO_STOP_CHOICES, BEAM_CHOICES, HOTKEY_PRESETS, Settings};
+use crate::settings::{AUTO_STOP_CHOICES, BEAM_CHOICES, Settings};
 
 /// A message from the panel (`window.ipc.postMessage(text)`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
-    /// Start a recording, or stop the one that runs (the Record / Stop button).
+    /// Start a recording, or stop the one that runs (the Listen / Stop button).
     Record,
     Copy,
     Paste,
+    /// Hide the panel (the "-" button and Esc).
     Close,
-    /// Record the next key combination as the hotkey.
-    RecordHotkey,
+    /// Record the next key combination as the setting `hotkey` or `panel_hotkey`:
+    /// `record-hotkey:<key>`.
+    RecordHotkey(String),
     /// The page has loaded and wants the state.
     Ready,
     /// Move the panel with the mouse (the OS layer handles it at once).
@@ -28,9 +30,10 @@ impl Command {
             "copy" => Command::Copy,
             "paste" => Command::Paste,
             "close" => Command::Close,
-            "record-hotkey" => Command::RecordHotkey,
             "ready" => Command::Ready,
             "drag" => Command::Drag,
+            "record-hotkey:hotkey" => Command::RecordHotkey("hotkey".into()),
+            "record-hotkey:panel_hotkey" => Command::RecordHotkey("panel_hotkey".into()),
             _ => {
                 let (key, value) = text.strip_prefix("set:")?.split_once('=')?;
                 Command::Set(key.to_string(), value.to_string())
@@ -48,8 +51,8 @@ pub struct State<'a> {
     pub recording: bool,
     /// The engine works on the final text.
     pub busy: bool,
-    /// Waiting for the keys of a new hotkey.
-    pub recording_hotkey: bool,
+    /// The setting (`hotkey` or `panel_hotkey`) that waits for new keys; empty when none.
+    pub recording_hotkey: &'a str,
     pub settings: &'a Settings,
 }
 
@@ -93,15 +96,14 @@ impl State<'_> {
         let beams: Vec<String> = BEAM_CHOICES.iter().map(usize::to_string).collect();
         format!(
             "{{\"status\":{},\"error\":{},\"text\":{},\"recording\":{},\"busy\":{},\
-             \"recordingHotkey\":{},\"settings\":{{{}}},\"hotkeyPresets\":{},\"autoStopChoices\":{},\"beamChoices\":{}}}",
+             \"recordingHotkey\":{},\"settings\":{{{}}},\"autoStopChoices\":{},\"beamChoices\":{}}}",
             json_string(self.status),
             self.error,
             json_string(self.text),
             self.recording,
             self.busy,
-            self.recording_hotkey,
+            json_string(self.recording_hotkey),
             settings.join(","),
-            json_list(&HOTKEY_PRESETS),
             json_list(&auto_stop),
             json_list(&beams),
         )
@@ -118,7 +120,14 @@ mod tests {
         assert_eq!(Command::parse("copy"), Some(Command::Copy));
         assert_eq!(Command::parse("paste"), Some(Command::Paste));
         assert_eq!(Command::parse("close"), Some(Command::Close));
-        assert_eq!(Command::parse("record-hotkey"), Some(Command::RecordHotkey));
+        assert_eq!(
+            Command::parse("record-hotkey:hotkey"),
+            Some(Command::RecordHotkey("hotkey".into()))
+        );
+        assert_eq!(
+            Command::parse("record-hotkey:panel_hotkey"),
+            Some(Command::RecordHotkey("panel_hotkey".into()))
+        );
         assert_eq!(Command::parse("ready"), Some(Command::Ready));
         assert_eq!(Command::parse("drag"), Some(Command::Drag));
         assert_eq!(
@@ -130,7 +139,16 @@ mod tests {
             Command::parse("set:buttons=a=b"),
             Some(Command::Set("buttons".into(), "a=b".into()))
         );
-        for bad in ["", "Record", "set:", "set:lang", "quit", "record "] {
+        for bad in [
+            "",
+            "Record",
+            "set:",
+            "set:lang",
+            "quit",
+            "record ",
+            "record-hotkey",
+            "record-hotkey:lang",
+        ] {
             assert_eq!(Command::parse(bad), None, "{bad:?}");
         }
     }
@@ -153,7 +171,7 @@ mod tests {
             text: "متن \"x\"",
             recording: true,
             busy: false,
-            recording_hotkey: false,
+            recording_hotkey: "panel_hotkey",
             settings: &settings,
         }
         .to_json();
@@ -163,11 +181,11 @@ mod tests {
             "\"text\":\"متن \\\"x\\\"\"",
             "\"recording\":true",
             "\"busy\":false",
-            "\"recordingHotkey\":false",
+            "\"recordingHotkey\":\"panel_hotkey\"",
+            "\"panel_hotkey\":\"Ctrl+Shift+M\"",
             "\"lang\":\"auto\"",
             "\"after_stop\":\"paste\"",
             "\"buttons\":\"record,copy,paste,settings\"",
-            "\"hotkeyPresets\":[\"",
             "\"autoStopChoices\":[\"0\",\"1\",\"2\",\"3\",\"5\"]",
             "\"beamChoices\":[\"1\",\"2\",\"4\"]",
             "\"beam\":\"4\"",

@@ -23,6 +23,18 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy -p tinydict-core -p tinyasr-ref --profile ci --all-targets -- -D warnings
 
+  # The JavaScript of the panel page, in jsdom (no Windows needed).
+  panel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    defaults:
+      run:
+        working-directory: tests/panel
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm ci --no-audit --no-fund
+      - run: node --test
+
   core:
     strategy:
       fail-fast: false
@@ -138,7 +150,7 @@ jobs:
   # A failed run never reaches this job, so it does not use up a version.
   release:
     if: github.ref == 'refs/heads/main'
-    needs: [lint, core, accept, app]
+    needs: [lint, panel, core, accept, app]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:

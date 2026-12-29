@@ -1,0 +1,7 @@
+{
+  "name": "tinydict-panel-test",
+  "private": true,
+  "description": "Checks the JavaScript of crates/app/src/panel.html in jsdom.",
+  "scripts": { "test": "node --test" },
+  "devDependencies": { "jsdom": "24.1.3" }
+}

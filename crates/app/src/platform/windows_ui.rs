@@ -24,11 +24,12 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, ReleaseCapture, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, CreateWindowExW, DefWindowProcW, GetForegroundWindow, HC_ACTION, HTCAPTION,
-    IDC_ARROW, KBDLLHOOKSTRUCT, LoadCursorW, RegisterClassW, SPI_GETWORKAREA, SW_HIDE,
-    SW_SHOWNOACTIVATE, SendMessageW, SetWindowsHookExW, ShowWindow, SystemParametersInfoW,
-    UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_NCLBUTTONDOWN, WM_SYSKEYDOWN, WNDCLASSW,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CallNextHookEx, CreateWindowExW, DefWindowProcW, GetForegroundWindow, GetWindowRect, HC_ACTION,
+    HTCAPTION, IDC_ARROW, IsWindowVisible, KBDLLHOOKSTRUCT, LoadCursorW, RegisterClassW,
+    SPI_GETWORKAREA, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW,
+    SetWindowPos, SetWindowsHookExW, ShowWindow, SystemParametersInfoW, UnhookWindowsHookEx,
+    WH_KEYBOARD_LL, WM_KEYDOWN, WM_NCLBUTTONDOWN, WM_SYSKEYDOWN, WNDCLASSW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use wry::raw_window_handle::{
     HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle,
@@ -38,6 +39,9 @@ use wry::{WebContext, WebView, WebViewBuilder};
 /// Panel size at 96 DPI; `scale` makes it bigger on high DPI screens.
 const WIDTH: i32 = 440;
 const HEIGHT: i32 = 300;
+/// The size while the page shows the settings.
+const SETTINGS_WIDTH: i32 = 680;
+const SETTINGS_HEIGHT: i32 = 440;
 
 /// The app the user works in: the last foreground window that is not the panel.
 pub(crate) static TARGET: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
@@ -92,6 +96,10 @@ impl Panel {
                         ReleaseCapture();
                         SendMessageW(window, WM_NCLBUTTONDOWN, HTCAPTION as WPARAM, 0);
                     }
+                } else if message == "view:settings" {
+                    unsafe { resize(window, SETTINGS_WIDTH, SETTINGS_HEIGHT) };
+                } else if message == "view:main" {
+                    unsafe { resize(window, WIDTH, HEIGHT) };
                 } else {
                     sink.borrow_mut().push(message.clone());
                 }
@@ -117,6 +125,15 @@ impl Panel {
 
     pub fn hide(&self) {
         unsafe { ShowWindow(self.window, SW_HIDE) };
+    }
+
+    /// Hides the panel when it shows, shows it when it is hidden (the panel hotkey).
+    pub fn toggle(&self) {
+        if unsafe { IsWindowVisible(self.window) } != 0 {
+            self.hide();
+        } else {
+            self.show();
+        }
     }
 
     /// Sends the state (a JSON object from `tinydict_core::ui::State`) to the page.
@@ -202,6 +219,29 @@ unsafe fn create_window() -> Result<HWND, String> {
             size_of_val(&round) as u32,
         );
         Ok(window)
+    }
+}
+
+/// Gives the window a new size (at 96 DPI) and keeps its bottom right corner where it is,
+/// but never above or left of the work area. The webview follows the window size.
+unsafe fn resize(window: HWND, width: i32, height: i32) {
+    unsafe {
+        let (width, height) = (scale(width), scale(height));
+        let mut now: RECT = std::mem::zeroed();
+        let mut area: RECT = std::mem::zeroed();
+        GetWindowRect(window, &mut now);
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut area).cast(), 0);
+        let x = (now.right - width).max(area.left);
+        let y = (now.bottom - height).max(area.top);
+        SetWindowPos(
+            window,
+            null_mut(),
+            x,
+            y,
+            width,
+            height,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
     }
 }
 

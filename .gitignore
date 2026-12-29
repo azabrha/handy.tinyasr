@@ -23,3 +23,6 @@ Thumbs.db
 /target/
 /tools/*/target/
 
+
+# npm packages of the panel test (npm ci in CI)
+/tests/panel/node_modules/

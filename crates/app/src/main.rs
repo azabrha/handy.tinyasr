@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tinydict_core::engine::{Engine, LangChoice};
 use tinydict_core::flow::{Action, Event, Flow, MIN_SAMPLES};
 use tinydict_core::history::History;
-use tinydict_core::settings::{AfterStop, DEFAULT_HOTKEY, Settings};
+use tinydict_core::settings::{AfterStop, DEFAULT_HOTKEY, DEFAULT_PANEL_HOTKEY, Settings};
 use tinydict_core::silence::Silence;
 use tinydict_core::ui::{Command, State};
 use tray::{Click, Tray};
@@ -78,6 +78,8 @@ struct App {
     panel: Panel,
     hotkeys: GlobalHotKeyManager,
     hotkey: HotKey,
+    /// Hides or shows the panel.
+    panel_hotkey: HotKey,
     settings: Settings,
     config: PathBuf,
     history: History,
@@ -89,7 +91,8 @@ struct App {
     status: String,
     error: bool,
     text: String,
-    recording_hotkey: bool,
+    /// The setting that waits for new keys (`hotkey` or `panel_hotkey`); empty when none.
+    recording_hotkey: String,
     dirty: bool,
     live_pending: bool,
     live_at: Instant,
@@ -103,19 +106,8 @@ impl App {
     fn new() -> Result<App, String> {
         let config = platform::config_file();
         let mut settings = Settings::load(&config);
-        let hotkey = match settings.hotkey.parse::<HotKey>() {
-            Ok(h) => h,
-            Err(e) => {
-                log(&format!(
-                    "bad hotkey {:?} ({e}), using {DEFAULT_HOTKEY}",
-                    settings.hotkey
-                ));
-                settings.hotkey = DEFAULT_HOTKEY.to_string();
-                DEFAULT_HOTKEY
-                    .parse()
-                    .map_err(|e| format!("bad default hotkey: {e}"))?
-            }
-        };
+        let hotkey = parse_or_default(&mut settings.hotkey, DEFAULT_HOTKEY)?;
+        let panel_hotkey = parse_or_default(&mut settings.panel_hotkey, DEFAULT_PANEL_HOTKEY)?;
         // Rewrites a missing or broken file with valid values.
         save(&settings, &config);
         let tray = Tray::new(&settings)?;
@@ -129,6 +121,7 @@ impl App {
             panel,
             hotkeys,
             hotkey,
+            panel_hotkey,
             settings,
             config,
             history: History::default(),
@@ -139,7 +132,7 @@ impl App {
             status: String::new(),
             error: false,
             text: String::new(),
-            recording_hotkey: false,
+            recording_hotkey: String::new(),
             dirty: true,
             live_pending: false,
             live_at: Instant::now(),
@@ -153,6 +146,12 @@ impl App {
                 "cannot register the hotkey {}: {e}. Choose another one in Settings.",
                 app.settings.hotkey
             )),
+        }
+        if let Err(e) = app.hotkeys.register(app.panel_hotkey) {
+            app.error(&format!(
+                "cannot register the hotkey {}: {e}. Choose another one in Settings.",
+                app.settings.panel_hotkey
+            ));
         }
         app.panel.show();
         Ok(app)
@@ -185,18 +184,23 @@ impl App {
     fn tick(&mut self) -> bool {
         self.panel.track_focus();
         while let Ok(e) = GlobalHotKeyEvent::receiver().try_recv() {
-            if e.id == self.hotkey.id() && matches!(e.state, HotKeyState::Pressed) {
+            if !matches!(e.state, HotKeyState::Pressed) {
+                continue;
+            }
+            if e.id == self.hotkey.id() {
                 let samples = self.samples();
                 self.on_flow(Event::Toggle { samples });
+            } else if e.id == self.panel_hotkey.id() {
+                self.panel.toggle();
             }
         }
         match platform::recorded_hotkey() {
             Some(Some(name)) => {
-                self.recording_hotkey = false;
-                self.set_hotkey(name);
+                let key = std::mem::take(&mut self.recording_hotkey);
+                self.set_hotkey(&key, name);
             }
             Some(None) => {
-                self.recording_hotkey = false;
+                self.recording_hotkey.clear();
                 self.status("Hotkey not changed.");
             }
             None => {}
@@ -227,7 +231,7 @@ impl App {
                 text: &self.text,
                 recording: self.flow.recording(),
                 busy: self.flow.busy(),
-                recording_hotkey: self.recording_hotkey,
+                recording_hotkey: &self.recording_hotkey,
                 settings: &self.settings,
             };
             self.panel.render(&state.to_json());
@@ -248,9 +252,9 @@ impl App {
                 }
             }
             Command::Close => self.panel.hide(),
-            Command::RecordHotkey => match platform::record_hotkey() {
+            Command::RecordHotkey(key) => match platform::record_hotkey() {
                 Ok(()) => {
-                    self.recording_hotkey = true;
+                    self.recording_hotkey = key;
                     self.status("Press the new hotkey now (Esc cancels).");
                 }
                 Err(e) => self.error(&e),
@@ -265,7 +269,7 @@ impl App {
     fn set(&mut self, key: &str, value: &str) {
         match key {
             // These need the OS too, so they are applied only when the OS call works.
-            "hotkey" => return self.set_hotkey(value.to_string()),
+            "hotkey" | "panel_hotkey" => return self.set_hotkey(key, value.to_string()),
             "autostart" => {
                 let on = value == "true";
                 if let Err(e) = platform::set_autostart(on) {
@@ -400,25 +404,36 @@ impl App {
         }
     }
 
-    fn set_hotkey(&mut self, name: String) {
+    /// Changes `key` (`hotkey` or `panel_hotkey`) to `name`, only if the OS accepts it.
+    fn set_hotkey(&mut self, key: &str, name: String) {
         let new = match name.parse::<HotKey>() {
             Ok(h) => h,
             Err(e) => return self.error(&format!("cannot use the hotkey {name}: {e}")),
         };
-        let _ = self.hotkeys.unregister(self.hotkey);
+        // apply() also refuses the key of the other action.
+        if !self.settings.clone().apply(key, &name) {
+            return self.error(&format!(
+                "cannot use {name}: it is already in use or not valid"
+            ));
+        }
+        let old = if key == "hotkey" {
+            self.hotkey
+        } else {
+            self.panel_hotkey
+        };
+        let _ = self.hotkeys.unregister(old);
         match self.hotkeys.register(new) {
             Ok(()) => {
-                if self.settings.apply("hotkey", &name) {
+                self.settings.apply(key, &name);
+                if key == "hotkey" {
                     self.hotkey = new;
-                    self.status(&format!("New hotkey: {name}"));
                 } else {
-                    let _ = self.hotkeys.unregister(new);
-                    let _ = self.hotkeys.register(self.hotkey);
-                    self.error(&format!("cannot save the hotkey {name}"));
+                    self.panel_hotkey = new;
                 }
+                self.status(&format!("New hotkey: {name}"));
             }
             Err(e) => {
-                let _ = self.hotkeys.register(self.hotkey);
+                let _ = self.hotkeys.register(old);
                 self.error(&format!("cannot register the hotkey {name}: {e}"));
             }
         }
@@ -427,29 +442,8 @@ impl App {
 
     fn on_click(&mut self, click: Click) {
         match click {
-            Click::Command(command) => self.on_command(command),
             Click::ShowPanel => self.panel.show(),
             Click::OpenSettings => self.panel.show_settings(),
-            Click::ToggleAutostart => {
-                let on = !self.settings.autostart;
-                self.set("autostart", &on.to_string());
-            }
-            Click::ToggleButton(name) => {
-                let pairs = self.settings.pairs();
-                let now = pairs
-                    .iter()
-                    .find(|(k, _)| *k == "buttons")
-                    .map_or("", |(_, v)| v);
-                let mut shown: Vec<&str> = now.split(',').filter(|b| !b.is_empty()).collect();
-                match shown.iter().position(|b| *b == name) {
-                    Some(i) => {
-                        shown.remove(i);
-                    }
-                    None => shown.push(&name),
-                }
-                let value = shown.join(",");
-                self.set("buttons", &value);
-            }
             Click::Recent(i) => {
                 if let Some(text) = self.history.items().get(i) {
                     copy(text);
@@ -457,9 +451,19 @@ impl App {
             }
             Click::Quit => {}
         }
-        // A menu click toggles its own check mark; set them all back from the settings.
-        self.tray.show(&self.settings);
     }
+}
+
+/// Parses a hotkey from the settings; a name global-hotkey cannot parse becomes `default`.
+fn parse_or_default(name: &mut String, default: &str) -> Result<HotKey, String> {
+    if let Ok(h) = name.parse::<HotKey>() {
+        return Ok(h);
+    }
+    log(&format!("bad hotkey {name:?}, using {default}"));
+    *name = default.to_string();
+    default
+        .parse()
+        .map_err(|e| format!("bad default hotkey {default}: {e}"))
 }
 
 fn copy(text: &str) {

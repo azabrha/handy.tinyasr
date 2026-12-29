@@ -35,24 +35,26 @@ The app lives in the system tray. A small panel shows the status and the text wh
   it again or click **Stop**.
 - The panel (an HTML page in WebView2, light or dark like Windows) shows the status and the
   live text, updated about once a second. Its buttons:
-  - **Record** starts a recording; while it runs it becomes **Stop**.
+  - **Listen** starts a recording; while it runs it becomes **Stop**.
   - **Copy** and **Paste** work when there is text. **Paste** puts it into the app you work in.
-  - The gear opens the settings; **X** (or Esc) hides the panel.
-- Tray menu: **Show panel**, **Settings**, **Recent** (the last 10 texts; click one to copy it)
-  and **Quit**.
-- Settings (in the panel and in the tray **Settings** menu):
-  - **Language**: `Auto (fa/en)` (detect Persian or English), `Persian`, `English`.
-  - **Hotkey**: `Ctrl+Shift+B`, `Ctrl+Shift+Space`, `Ctrl+Alt+Space`, `F9`, or record a new one:
-    press the keys you want (Esc cancels).
-  - **Auto stop on silence**: `Off`, `1 s`, `2 s`, `3 s`, `5 s`. The recording stops after this
+  - The gear opens the settings; **-** (or Esc) hides the panel. `Ctrl+Shift+M` hides it or
+    shows it again, from any app.
+- Tray menu: **Show panel**, **Settings** (opens the settings), **Recent** (the last 10 texts;
+  click one to copy it) and **Quit**.
+- Settings: the window grows and shows four categories. Changes are saved at once.
+  - **General** > **Start at login**: start TinyDict when you log in.
+  - **Recording** > **Language**: `Auto (Persian / English)` (detect Persian or English),
+    `Persian`, `English`.
+  - **Recording** > **Auto stop on silence**: `Off`, `1 s`, `2 s`, `3 s`, `5 s`. The recording stops after this
     much silence that follows speech.
-  - **After stop**: `Paste into the app` (default), `Copy to clipboard`, or `Only show` in the panel.
-  - **Accuracy / speed**: the beam width of tinyasr, `1`, `2` or `4` (default). Measured on the
+  - **Recording** > **After stop**: `Paste into the app` (default), `Copy to clipboard`, or `Only show` in the panel.
+  - **Recording** > **Accuracy / speed**: the beam width of tinyasr, `1`, `2` or `4` (default). Measured on the
     test audio: English WER 11% with beam 1 and 9% with beam 2 or 4; Persian 4% with all.
     Beam 1 was not faster either, so `4` is the best choice.
     Beam 8 is not offered: it was no more accurate than 4.
-  - **Panel buttons**: show or hide Record, Copy, Paste and Settings.
-  - **Start at login**: start TinyDict when you log in.
+  - **Shortcuts** > **Dictate** (default `Ctrl+Shift+B`) and **Show / hide panel** (default
+    `Ctrl+Shift+M`): click one, then press the new keys (Esc cancels). The two must differ.
+  - **Panel**: show or hide the Listen, Copy, Paste and Settings buttons.
 - Settings are saved in `%APPDATA%\tinydict\settings.txt`.
 - Errors are written to `tinydict.log`, next to `tinydict.exe`.
 - The panel needs the WebView2 Runtime. It is part of Windows 11 and of updated Windows 10.
@@ -66,6 +68,7 @@ packaging/            Windows zip and macOS bundle scripts
 tools/tinyasr-ref/    reference transcriber for the acceptance tests
 tools/tinyasr-test-data.sh  downloads and checks the model files
 tests/tinyasr/        test audio and its sources
+tests/panel/          tests of the panel page (Node.js, jsdom)
 vendor/tinyasr/       tinyasr, unchanged
 models.rev            model revision
 models.sha256         model checksums
@@ -76,6 +79,7 @@ models.sha256         model checksums
 All builds and tests run on GitHub Actions (`.github/workflows/ci.yml`):
 
 - `lint`: `cargo fmt --check` and `cargo clippy`.
+- `panel`: tests of the panel page (`crates/app/src/panel.html`) in jsdom (`tests/panel`).
 - `core`: unit tests of `crates/core` on Linux x64 and Linux ARM.
 - `accept`: the app engine must give exactly the same text as `tools/tinyasr-ref`,
   for Persian and English, on Linux x64 and Linux ARM.

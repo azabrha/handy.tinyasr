@@ -10,11 +10,11 @@ pub const DEFAULT_HOTKEY: &str = if cfg!(target_os = "macos") {
     "Ctrl+Shift+B"
 };
 
-/// The hotkeys the tray menu offers, in the "Mod+Mod+Key" form that global-hotkey parses.
-pub const HOTKEY_PRESETS: [&str; 4] = if cfg!(target_os = "macos") {
-    ["Cmd+Shift+B", "Cmd+Shift+Space", "Cmd+Alt+Space", "F9"]
+/// The default hotkey that hides the panel or shows it again.
+pub const DEFAULT_PANEL_HOTKEY: &str = if cfg!(target_os = "macos") {
+    "Cmd+Shift+M"
 } else {
-    ["Ctrl+Shift+B", "Ctrl+Shift+Space", "Ctrl+Alt+Space", "F9"]
+    "Ctrl+Shift+M"
 };
 
 /// A hotkey from the settings file: letters, digits and '+' only, at most 40 characters.
@@ -80,6 +80,8 @@ pub const AUTO_STOP_CHOICES: [u32; 5] = [0, 1, 2, 3, 5];
 pub struct Settings {
     pub lang: LangChoice,
     pub hotkey: String,
+    /// Hides or shows the panel. Never the same as `hotkey`.
+    pub panel_hotkey: String,
     pub autostart: bool,
     /// Seconds of silence after speech that stop the recording; 0 is off.
     pub auto_stop: u32,
@@ -94,6 +96,7 @@ impl Default for Settings {
         Settings {
             lang: LangChoice::Auto,
             hotkey: DEFAULT_HOTKEY.to_string(),
+            panel_hotkey: DEFAULT_PANEL_HOTKEY.to_string(),
             autostart: false,
             auto_stop: 0,
             after_stop: AfterStop::Paste,
@@ -119,6 +122,7 @@ impl Settings {
 
     /// Sets one value from its text form, as in the settings file and the panel:
     /// `lang=auto|fa|en`, `hotkey=<Mod+Key>` (for example `Ctrl+Shift+B`),
+    /// `panel_hotkey=<Mod+Key>` (not the same as `hotkey`),
     /// `autostart=true|false`, `auto_stop=<one of AUTO_STOP_CHOICES>`,
     /// `after_stop=paste|copy|show`, `buttons=<comma list of record,copy,paste,settings>`,
     /// `beam=<one of BEAM_CHOICES>`.
@@ -128,7 +132,13 @@ impl Settings {
             ("lang", "auto") => self.lang = LangChoice::Auto,
             ("lang", "fa") => self.lang = LangChoice::Fixed(Lang::Fa),
             ("lang", "en") => self.lang = LangChoice::Fixed(Lang::En),
-            ("hotkey", v) if valid_hotkey(v) => self.hotkey = v.to_string(),
+            // Two actions on one key cannot both be registered.
+            ("hotkey", v) if valid_hotkey(v) && v != self.panel_hotkey => {
+                self.hotkey = v.to_string()
+            }
+            ("panel_hotkey", v) if valid_hotkey(v) && v != self.hotkey => {
+                self.panel_hotkey = v.to_string()
+            }
             ("autostart", "true") => self.autostart = true,
             ("autostart", "false") => self.autostart = false,
             ("auto_stop", v) => match AUTO_STOP_CHOICES.iter().find(|n| n.to_string() == v) {
@@ -166,6 +176,7 @@ impl Settings {
         vec![
             ("lang", lang.to_string()),
             ("hotkey", self.hotkey.clone()),
+            ("panel_hotkey", self.panel_hotkey.clone()),
             ("autostart", self.autostart.to_string()),
             ("auto_stop", self.auto_stop.to_string()),
             ("after_stop", after_stop.to_string()),
@@ -262,6 +273,7 @@ mod tests {
         let s = Settings {
             lang: LangChoice::Fixed(Lang::En),
             hotkey: "F9".to_string(),
+            panel_hotkey: "F10".to_string(),
             autostart: true,
             auto_stop: 5,
             beam: 2,
@@ -278,6 +290,7 @@ mod tests {
         let s2 = Settings {
             lang: LangChoice::Fixed(Lang::Fa),
             hotkey: "Ctrl+Alt+K".to_string(),
+            panel_hotkey: "Ctrl+Alt+Super+H".to_string(),
             autostart: false,
             auto_stop: 1,
             beam: 1,
@@ -392,11 +405,11 @@ mod tests {
     }
 
     #[test]
-    fn hotkey_presets_are_valid() {
-        assert!(HOTKEY_PRESETS.contains(&DEFAULT_HOTKEY));
-        for h in HOTKEY_PRESETS {
+    fn default_hotkeys_are_valid() {
+        for h in [DEFAULT_HOTKEY, DEFAULT_PANEL_HOTKEY] {
             assert!(valid_hotkey(h), "{h}");
         }
+        assert_ne!(DEFAULT_HOTKEY, DEFAULT_PANEL_HOTKEY);
         // Every name the recorder makes is also valid in the settings file.
         let name = hotkey_from_vk(0x87, true, true, true, true).unwrap();
         assert!(valid_hotkey(&name), "{name}");
@@ -411,6 +424,7 @@ mod tests {
         assert!(s.apply("buttons", "paste, record"));
         assert!(s.apply("autostart", "true"));
         assert!(s.apply("hotkey", "Ctrl+Alt+K"));
+        assert!(s.apply("panel_hotkey", "F10"));
         assert!(s.apply("beam", "2"));
         let good = s.clone();
         assert_eq!(s.buttons.to_text(), "record,paste");
@@ -422,6 +436,10 @@ mod tests {
             ("buttons", "record,delete"),
             ("autostart", "yes"),
             ("hotkey", "Ctrl+Shift+<"),
+            ("panel_hotkey", ""),
+            // One key cannot have both actions.
+            ("panel_hotkey", "Ctrl+Alt+K"),
+            ("hotkey", "F10"),
             ("beam", "3"),
             ("beam", "0"),
             ("beam", "8"),

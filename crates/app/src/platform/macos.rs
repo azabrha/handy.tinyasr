@@ -111,6 +111,7 @@ impl Panel {
     }
     pub fn show(&self) {}
     pub fn hide(&self) {}
+    pub fn toggle(&self) {}
     pub fn render(&self, _state_json: &str) {}
     pub fn show_settings(&self) {}
     pub fn commands(&self) -> Vec<String> {
