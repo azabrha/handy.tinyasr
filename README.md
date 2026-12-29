@@ -10,11 +10,11 @@
 
 # TinyDict
 
-TinyDict is a small push-to-talk dictation app for Persian and English.
-Hold the hotkey, speak, and release it. The text is pasted into the app that has focus.
+TinyDict is a small dictation app for Persian and English.
+Press the hotkey, speak, and press it again. The text is pasted into the app that has focus.
 Speech recognition runs offline on your computer with [tinyasr](vendor/tinyasr).
 
-The app lives in the system tray. It has no window.
+The app lives in the system tray. A small panel shows the status and the text while you speak.
 
 ## Platforms
 
@@ -31,19 +31,24 @@ The app lives in the system tray. It has no window.
 
 ## Use
 
-- Hold the hotkey (default `Ctrl+Shift+Space`), speak, then release it.
+- Press the hotkey (default `Ctrl+Shift+B`, left or right Ctrl and Shift), speak, then press
+  it again or click **Stop**.
+- The panel shows the status and the live text (updated about once a second). It never takes
+  the focus from your app. **Copy** copies the text, **Close** hides the panel.
 - Tray menu:
   - **Language**: `Auto (fa/en)` (detect Persian or English), `Persian`, `English`.
-  - **Hotkey**: `Ctrl+Shift+Space`, `Ctrl+Alt+Space`, `F9`.
+  - **Hotkey**: `Ctrl+Shift+B`, `Ctrl+Shift+Space`, `Ctrl+Alt+Space`, `F9`, or
+    **Record a new hotkey...**: press the keys you want (Esc cancels).
   - **Start at login**: start TinyDict when you log in.
-  - **Recent**: the last 10 texts; click one to paste it again.
+  - **Recent**: the last 10 texts; click one to copy it.
   - **Quit**.
 - Settings are saved in `%APPDATA%\tinydict\settings.txt`.
+- Errors are written to `tinydict.log`, next to `tinydict.exe`.
 
 ## Repository layout
 
 ```text
-crates/core/          engine, audio, settings, history, push-to-talk flow (no GUI)
+crates/core/          engine, audio, settings, history, dictation flow (no GUI)
 crates/app/           tray app and platform code (Windows, macOS)
 packaging/            Windows zip and macOS bundle scripts
 tools/tinyasr-ref/    reference transcriber for the acceptance tests

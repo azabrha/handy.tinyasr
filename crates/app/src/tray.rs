@@ -1,7 +1,7 @@
 //! The tray icon and its menu (shared by both platforms).
 
 use tinydict_core::engine::{Lang, LangChoice};
-use tinydict_core::settings::{Hotkey, Settings};
+use tinydict_core::settings::{HOTKEY_PRESETS, Settings};
 use tray_icon::menu::{
     CheckMenuItem, IsMenuItem, Menu, MenuId, MenuItem, PredefinedMenuItem, Submenu,
 };
@@ -10,7 +10,8 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 /// What a menu click asks for.
 pub enum Click {
     Lang(LangChoice),
-    Hotkey(Hotkey),
+    Hotkey(String),
+    RecordHotkey,
     Autostart,
     Recent(usize),
     Quit,
@@ -22,23 +23,11 @@ const LANGS: [(&str, &str, LangChoice); 3] = [
     ("lang-en", "English", LangChoice::Fixed(Lang::En)),
 ];
 
-#[cfg(target_os = "macos")]
-const HOTKEYS: [(&str, &str, Hotkey); 3] = [
-    ("hotkey-cs", "Cmd+Shift+Space", Hotkey::CtrlShiftSpace),
-    ("hotkey-ca", "Cmd+Option+Space", Hotkey::CtrlAltSpace),
-    ("hotkey-f9", "F9", Hotkey::F9),
-];
-#[cfg(not(target_os = "macos"))]
-const HOTKEYS: [(&str, &str, Hotkey); 3] = [
-    ("hotkey-cs", "Ctrl+Shift+Space", Hotkey::CtrlShiftSpace),
-    ("hotkey-ca", "Ctrl+Alt+Space", Hotkey::CtrlAltSpace),
-    ("hotkey-f9", "F9", Hotkey::F9),
-];
-
 pub struct Tray {
-    _icon: TrayIcon,
+    icon: TrayIcon,
     langs: Vec<CheckMenuItem>,
     hotkeys: Vec<CheckMenuItem>,
+    current_hotkey: MenuItem,
     autostart: CheckMenuItem,
     recent: Submenu,
 }
@@ -46,12 +35,24 @@ pub struct Tray {
 impl Tray {
     pub fn new(settings: &Settings) -> Result<Tray, String> {
         let langs: Vec<CheckMenuItem> = LANGS.iter().map(|l| check(l.0, l.1)).collect();
-        let hotkeys: Vec<CheckMenuItem> = HOTKEYS.iter().map(|h| check(h.0, h.1)).collect();
+        let hotkeys: Vec<CheckMenuItem> = HOTKEY_PRESETS
+            .iter()
+            .enumerate()
+            .map(|(i, h)| check(&format!("hotkey-{i}"), h))
+            .collect();
+        let current_hotkey = MenuItem::new("", false, None);
         let autostart = check("autostart", "Start at login");
         let recent = Submenu::new("Recent", true);
 
         let lang_menu = submenu("Language", &langs).map_err(|e| e.to_string())?;
         let hotkey_menu = submenu("Hotkey", &hotkeys).map_err(|e| e.to_string())?;
+        hotkey_menu
+            .append_items(&[
+                &PredefinedMenuItem::separator(),
+                &MenuItem::with_id("hotkey-record", "Record a new hotkey...", true, None),
+                &current_hotkey,
+            ])
+            .map_err(|e| e.to_string())?;
         let menu = Menu::new();
         menu.append_items(&[
             &lang_menu,
@@ -70,9 +71,10 @@ impl Tray {
             .build()
             .map_err(|e| e.to_string())?;
         let tray = Tray {
-            _icon: icon,
+            icon,
             langs,
             hotkeys,
+            current_hotkey,
             autostart,
             recent,
         };
@@ -86,9 +88,15 @@ impl Tray {
         for (item, (_, _, lang)) in self.langs.iter().zip(LANGS) {
             item.set_checked(lang == settings.lang);
         }
-        for (item, (_, _, hotkey)) in self.hotkeys.iter().zip(HOTKEYS) {
+        for (item, hotkey) in self.hotkeys.iter().zip(HOTKEY_PRESETS) {
             item.set_checked(hotkey == settings.hotkey);
         }
+        self.current_hotkey
+            .set_text(format!("Current: {}", settings.hotkey));
+        let _ = self.icon.set_tooltip(Some(format!(
+            "tinydict - press {} to dictate",
+            settings.hotkey
+        )));
         self.autostart.set_checked(settings.autostart);
     }
 
@@ -104,7 +112,7 @@ impl Tray {
             result = result.and(self.recent.append(&item));
         }
         if let Err(e) = result {
-            eprintln!("tinydict: cannot update the Recent menu: {e}");
+            crate::log(&format!("cannot update the Recent menu: {e}"));
         }
     }
 
@@ -113,10 +121,14 @@ impl Tray {
         if let Some((_, _, lang)) = LANGS.iter().find(|l| l.0 == id) {
             return Some(Click::Lang(*lang));
         }
-        if let Some((_, _, hotkey)) = HOTKEYS.iter().find(|h| h.0 == id) {
-            return Some(Click::Hotkey(*hotkey));
+        if let Some(i) = id
+            .strip_prefix("hotkey-")
+            .and_then(|i| i.parse::<usize>().ok())
+        {
+            return HOTKEY_PRESETS.get(i).map(|h| Click::Hotkey(h.to_string()));
         }
         match id {
+            "hotkey-record" => Some(Click::RecordHotkey),
             "autostart" => Some(Click::Autostart),
             "quit" => Some(Click::Quit),
             _ => id.strip_prefix("recent-")?.parse().ok().map(Click::Recent),

@@ -2,7 +2,10 @@
 //!
 //! - `run_loop(tick: impl FnMut() -> bool + 'static) -> !`: runs the OS event loop and calls
 //!   `tick` about every 15 ms; `tick` returns `false` to quit.
-//! - `Mic::start() -> Result<Mic, String>` and `Mic::stop(self) -> Vec<f32>`: 16 kHz mono.
+//! - `Mic::start() -> Result<Mic, String>`, `Mic::stop(self) -> Vec<f32>`,
+//!   `Mic::snapshot(&self) -> Vec<f32>` (audio so far) and `Mic::len(&self)`: 16 kHz mono.
+//! - `Panel`: the small window with the status, the text and the Stop, Copy, Close buttons.
+//! - `record_hotkey()` and `recorded_hotkey()`: record the next key combination.
 //! - `paste(text: &str) -> Result<(), String>`: clipboard, Cmd/Ctrl+V, then the old text back.
 //! - `models_dir() -> PathBuf`, `config_file() -> PathBuf`.
 //! - `set_autostart(on: bool) -> Result<(), String>`.
@@ -16,6 +19,18 @@ pub use macos::*;
 mod windows;
 #[cfg(windows)]
 pub use windows::*;
+#[cfg(windows)]
+mod windows_ui;
+#[cfg(windows)]
+pub use windows_ui::*;
+
+/// A click on a panel button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelClick {
+    Stop,
+    Copy,
+    Close,
+}
 
 #[cfg(not(any(target_os = "macos", windows)))]
 compile_error!("tinydict runs only on macOS and Windows");

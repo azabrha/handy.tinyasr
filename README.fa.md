@@ -12,11 +12,11 @@
 
 # TinyDict
 
-TinyDict یک برنامهٔ کوچک دیکته با روش «فشار بده و حرف بزن» برای فارسی و انگلیسی است.
-کلید میان‌بر را نگه دارید، صحبت کنید و آن را رها کنید. متن در برنامه‌ای که فعال است درج می‌شود.
+TinyDict یک برنامهٔ کوچک دیکته برای فارسی و انگلیسی است.
+کلید میان‌بر را بزنید، صحبت کنید و دوباره آن را بزنید. متن در برنامه‌ای که فعال است درج می‌شود.
 تشخیص گفتار به‌صورت آفلاین و روی رایانهٔ خود شما با [tinyasr](vendor/tinyasr) انجام می‌شود.
 
-برنامه در system tray قرار دارد و هیچ پنجره‌ای ندارد.
+برنامه در system tray قرار دارد. هنگام صحبت، یک پنل کوچک وضعیت و متن را نشان می‌دهد.
 
 ## سکوها
 
@@ -37,21 +37,26 @@ TinyDict یک برنامهٔ کوچک دیکته با روش «فشار بده �
 
 ## استفاده
 
-- کلید میان‌بر (پیش‌فرض `Ctrl+Shift+Space`) را نگه دارید، صحبت کنید و سپس آن را رها کنید.
+- کلید میان‌بر (پیش‌فرض `Ctrl+Shift+B`، با Ctrl و Shift چپ یا راست) را بزنید، صحبت کنید و سپس
+  دوباره آن را بزنید یا روی **Stop** کلیک کنید.
+- پنل، وضعیت و متن زنده را (تقریباً هر یک ثانیه) نشان می‌دهد و هرگز فوکوس را از برنامهٔ شما نمی‌گیرد.
+  **Copy** متن را کپی می‌کند و **Close** پنل را پنهان می‌کند.
 - منوی tray:
   - **Language**: گزینهٔ `Auto (fa/en)` (تشخیص خودکار فارسی یا انگلیسی)، `Persian` و `English`.
-  - **Hotkey**: یکی از `Ctrl+Shift+Space`، `Ctrl+Alt+Space` و `F9`.
+  - **Hotkey**: یکی از `Ctrl+Shift+B`، `Ctrl+Shift+Space`، `Ctrl+Alt+Space` و `F9`، یا
+    **Record a new hotkey...**: کلیدهای دلخواه را فشار دهید (Esc لغو می‌کند).
   - **Start at login**: اجرای TinyDict هنگام ورود به سیستم.
-  - **Recent**: ده متن آخر؛ با کلیک روی هر کدام دوباره درج می‌شود.
+  - **Recent**: ده متن آخر؛ با کلیک روی هر کدام کپی می‌شود.
   - **Quit**: خروج.
 - تنظیمات در `%APPDATA%\tinydict\settings.txt` ذخیره می‌شود.
+- خطاها در فایل `tinydict.log` کنار `tinydict.exe` نوشته می‌شوند.
 
 ## ساختار مخزن
 
 <div dir="ltr" align="left">
 
 ```text
-crates/core/          engine, audio, settings, history, push-to-talk flow (no GUI)
+crates/core/          engine, audio, settings, history, dictation flow (no GUI)
 crates/app/           tray app and platform code (Windows, macOS)
 packaging/            Windows zip and macOS bundle scripts
 tools/tinyasr-ref/    reference transcriber for the acceptance tests

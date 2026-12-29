@@ -84,6 +84,41 @@ impl Mic {
         let samples = std::mem::take(&mut *lock(&self.samples));
         to_mono_16k(&samples, self.channels, self.rate)
     }
+
+    pub fn snapshot(&self) -> Vec<f32> {
+        let samples = lock(&self.samples).clone();
+        to_mono_16k(&samples, self.channels, self.rate)
+    }
+
+    pub fn len(&self) -> usize {
+        let frames = lock(&self.samples).len() / self.channels.max(1) as usize;
+        frames * 16_000 / self.rate.max(1) as usize
+    }
+}
+
+// shortcut: no panel and no hotkey recorder on macOS yet (its build is paused); the tray
+// menu is the only UI there. Build them with AppKit when macOS ships again.
+pub struct Panel;
+
+impl Panel {
+    pub fn new() -> Result<Panel, String> {
+        Ok(Panel)
+    }
+    pub fn show(&self) {}
+    pub fn hide(&self) {}
+    pub fn set_status(&self, _text: &str) {}
+    pub fn set_text(&self, _text: &str) {}
+    pub fn clicks(&self) -> Vec<super::PanelClick> {
+        Vec::new()
+    }
+}
+
+pub fn record_hotkey() -> Result<(), String> {
+    Err("recording a hotkey is not supported on macOS yet; choose one in the menu".into())
+}
+
+pub fn recorded_hotkey() -> Option<Option<String>> {
+    None
 }
 
 fn lock(samples: &Mutex<Vec<f32>>) -> std::sync::MutexGuard<'_, Vec<f32>> {

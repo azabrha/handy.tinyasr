@@ -3,18 +3,65 @@
 use crate::engine::{Lang, LangChoice};
 use std::path::Path;
 
-/// The hotkeys the tray menu offers. On macOS, Ctrl means Cmd.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Hotkey {
-    CtrlShiftSpace,
-    CtrlAltSpace,
-    F9,
+/// The default hotkey. Left and right Ctrl, Shift and Alt both work.
+pub const DEFAULT_HOTKEY: &str = if cfg!(target_os = "macos") {
+    "Cmd+Shift+B"
+} else {
+    "Ctrl+Shift+B"
+};
+
+/// The hotkeys the tray menu offers, in the "Mod+Mod+Key" form that global-hotkey parses.
+pub const HOTKEY_PRESETS: [&str; 4] = if cfg!(target_os = "macos") {
+    ["Cmd+Shift+B", "Cmd+Shift+Space", "Cmd+Alt+Space", "F9"]
+} else {
+    ["Ctrl+Shift+B", "Ctrl+Shift+Space", "Ctrl+Alt+Space", "F9"]
+};
+
+/// A hotkey from the settings file: letters, digits and '+' only, at most 40 characters.
+/// The app still checks that global-hotkey can parse it.
+fn valid_hotkey(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 40
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'+')
+}
+
+/// Builds a hotkey name from Windows virtual-key codes, for the "record a hotkey" menu.
+/// Supported keys: A-Z, 0-9, Space and F1-F24. Letters, digits and Space need at least
+/// one modifier, so the hotkey does not block normal typing. Returns `None` for any other
+/// key, and for a modifier key alone.
+pub fn hotkey_from_vk(vk: u16, ctrl: bool, shift: bool, alt: bool, win: bool) -> Option<String> {
+    let key = match vk {
+        0x41..=0x5A => char::from(vk as u8).to_string(),
+        0x30..=0x39 => char::from(vk as u8).to_string(),
+        0x20 => "Space".to_string(),
+        0x70..=0x87 => format!("F{}", vk - 0x6F),
+        _ => return None,
+    };
+    let is_f_key = (0x70..=0x87).contains(&vk);
+    if !(ctrl || shift || alt || win || is_f_key) {
+        return None;
+    }
+    let mut name = String::new();
+    for (on, part) in [
+        (ctrl, "Ctrl+"),
+        (shift, "Shift+"),
+        (alt, "Alt+"),
+        (win, "Super+"),
+    ] {
+        if on {
+            name.push_str(part);
+        }
+    }
+    name.push_str(&key);
+    Some(name)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub lang: LangChoice,
-    pub hotkey: Hotkey,
+    pub hotkey: String,
     pub autostart: bool,
 }
 
@@ -22,15 +69,16 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             lang: LangChoice::Auto,
-            hotkey: Hotkey::CtrlShiftSpace,
+            hotkey: DEFAULT_HOTKEY.to_string(),
             autostart: false,
         }
     }
 }
 
 impl Settings {
-    /// Reads `lang=auto|fa|en`, `hotkey=ctrl-shift-space|ctrl-alt-space|f9`,
+    /// Reads `lang=auto|fa|en`, `hotkey=<Mod+Key>` (for example `Ctrl+Shift+B`),
     /// `autostart=true|false`. A missing file or a bad value gives the default for that value.
+    /// Old hotkey names such as `ctrl-shift-space` are bad values, so they give the default.
     pub fn load(path: &Path) -> Settings {
         let mut s = Settings::default();
         let text = std::fs::read_to_string(path).unwrap_or_default();
@@ -42,9 +90,7 @@ impl Settings {
                 ("lang", "auto") => s.lang = LangChoice::Auto,
                 ("lang", "fa") => s.lang = LangChoice::Fixed(Lang::Fa),
                 ("lang", "en") => s.lang = LangChoice::Fixed(Lang::En),
-                ("hotkey", "ctrl-shift-space") => s.hotkey = Hotkey::CtrlShiftSpace,
-                ("hotkey", "ctrl-alt-space") => s.hotkey = Hotkey::CtrlAltSpace,
-                ("hotkey", "f9") => s.hotkey = Hotkey::F9,
+                ("hotkey", v) if valid_hotkey(v) => s.hotkey = v.to_string(),
                 ("autostart", "true") => s.autostart = true,
                 ("autostart", "false") => s.autostart = false,
                 _ => {}
@@ -59,11 +105,7 @@ impl Settings {
             LangChoice::Fixed(Lang::Fa) => "fa",
             LangChoice::Fixed(Lang::En) => "en",
         };
-        let hotkey = match self.hotkey {
-            Hotkey::CtrlShiftSpace => "ctrl-shift-space",
-            Hotkey::CtrlAltSpace => "ctrl-alt-space",
-            Hotkey::F9 => "f9",
-        };
+        let hotkey = &self.hotkey;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)
                 .map_err(|e| format!("cannot create settings folder {}: {e}", dir.display()))?;
@@ -96,14 +138,14 @@ mod tests {
         let path = dir.join("sub").join("settings.txt");
         let s = Settings {
             lang: LangChoice::Fixed(Lang::En),
-            hotkey: Hotkey::F9,
+            hotkey: "F9".to_string(),
             autostart: true,
         };
         s.save(&path).unwrap();
         assert_eq!(Settings::load(&path), s);
         let s2 = Settings {
             lang: LangChoice::Fixed(Lang::Fa),
-            hotkey: Hotkey::CtrlAltSpace,
+            hotkey: "Ctrl+Alt+K".to_string(),
             autostart: false,
         };
         s2.save(&path).unwrap();
@@ -126,11 +168,19 @@ mod tests {
         .unwrap();
         assert_eq!(Settings::load(&path), Settings::default());
         // One bad value does not reset the good ones.
-        std::fs::write(&path, "lang=fa\nhotkey=f10\nautostart=true\n").unwrap();
+        std::fs::write(&path, "lang=fa\nhotkey=ctrl shift;x\nautostart=true\n").unwrap();
         let s = Settings::load(&path);
         assert_eq!(s.lang, LangChoice::Fixed(Lang::Fa));
-        assert_eq!(s.hotkey, Hotkey::CtrlShiftSpace);
+        assert_eq!(s.hotkey, DEFAULT_HOTKEY);
         assert!(s.autostart);
+        // Old hotkey names, too long names and empty names give the default.
+        for bad in ["ctrl-shift-space", "f9 ", &"A+".repeat(21), ""] {
+            std::fs::write(&path, format!("hotkey={bad}\n")).unwrap();
+            assert_eq!(Settings::load(&path).hotkey, DEFAULT_HOTKEY, "{bad:?}");
+        }
+        // A valid custom hotkey is kept as written.
+        std::fs::write(&path, "hotkey=Ctrl+Shift+F12\n").unwrap();
+        assert_eq!(Settings::load(&path).hotkey, "Ctrl+Shift+F12");
         // Bytes that are not UTF-8 also give the defaults.
         std::fs::write(&path, [0xff, 0xfe, 0x00, 0x80]).unwrap();
         assert_eq!(Settings::load(&path), Settings::default());
@@ -141,5 +191,59 @@ mod tests {
     fn settings_missing_file_gives_defaults() {
         let path = temp_dir("missing").join("settings.txt");
         assert_eq!(Settings::load(&path), Settings::default());
+    }
+
+    #[test]
+    fn hotkey_from_vk_names() {
+        // B with both modifiers, as the tray recorder sees Ctrl+Shift+B.
+        assert_eq!(
+            hotkey_from_vk(0x42, true, true, false, false).as_deref(),
+            Some("Ctrl+Shift+B")
+        );
+        assert_eq!(
+            hotkey_from_vk(0x31, false, false, true, true).as_deref(),
+            Some("Alt+Super+1")
+        );
+        assert_eq!(
+            hotkey_from_vk(0x20, true, false, true, false).as_deref(),
+            Some("Ctrl+Alt+Space")
+        );
+        // F-keys may be used alone; F1 is 0x70 and F24 is 0x87.
+        assert_eq!(
+            hotkey_from_vk(0x70, false, false, false, false).as_deref(),
+            Some("F1")
+        );
+        assert_eq!(
+            hotkey_from_vk(0x78, false, false, false, false).as_deref(),
+            Some("F9")
+        );
+        assert_eq!(
+            hotkey_from_vk(0x87, true, false, false, false).as_deref(),
+            Some("Ctrl+F24")
+        );
+        // A letter, digit or Space alone would block typing.
+        for vk in [0x42, 0x30, 0x20] {
+            assert_eq!(hotkey_from_vk(vk, false, false, false, false), None);
+        }
+        // Modifier keys (Shift 0x10, Ctrl 0x11, Alt 0x12, LWin 0x5B) and other keys are not
+        // supported as the main key.
+        for vk in [0x10, 0x11, 0x12, 0x5B, 0x0D, 0x1B, 0x88] {
+            assert_eq!(
+                hotkey_from_vk(vk, true, false, false, false),
+                None,
+                "{vk:#x}"
+            );
+        }
+    }
+
+    #[test]
+    fn hotkey_presets_are_valid() {
+        assert!(HOTKEY_PRESETS.contains(&DEFAULT_HOTKEY));
+        for h in HOTKEY_PRESETS {
+            assert!(valid_hotkey(h), "{h}");
+        }
+        // Every name the recorder makes is also valid in the settings file.
+        let name = hotkey_from_vk(0x87, true, true, true, true).unwrap();
+        assert!(valid_hotkey(&name), "{name}");
     }
 }

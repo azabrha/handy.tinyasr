@@ -5,9 +5,9 @@ use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::ptr::null_mut;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -21,7 +21,8 @@ use windows_sys::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_KEYBOARD, KEYEVENTF_KEYUP, SendInput, VK_CONTROL, VK_V,
+    GetAsyncKeyState, INPUT, INPUT_KEYBOARD, KEYEVENTF_KEYUP, SendInput, VK_CONTROL, VK_LWIN,
+    VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, SetTimer, TranslateMessage, WM_TIMER,
@@ -56,7 +57,8 @@ const BUFFER_SAMPLES: usize = 1_600;
 
 pub struct Mic {
     stop: Arc<AtomicBool>,
-    thread: JoinHandle<Vec<i16>>,
+    thread: JoinHandle<()>,
+    samples: Arc<Mutex<Vec<i16>>>,
 }
 
 impl Mic {
@@ -64,9 +66,15 @@ impl Mic {
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
         let flag = stop.clone();
-        let thread = thread::spawn(move || capture(&flag, &tx));
+        let samples = Arc::new(Mutex::new(Vec::new()));
+        let out = samples.clone();
+        let thread = thread::spawn(move || capture(&flag, &tx, &out));
         match rx.recv() {
-            Ok(Ok(())) => Ok(Mic { stop, thread }),
+            Ok(Ok(())) => Ok(Mic {
+                stop,
+                thread,
+                samples,
+            }),
             Ok(Err(e)) => Err(e),
             Err(_) => Err("the microphone thread stopped before it started".into()),
         }
@@ -74,14 +82,28 @@ impl Mic {
 
     pub fn stop(self) -> Vec<f32> {
         self.stop.store(true, Ordering::Relaxed);
-        let samples = self.thread.join().unwrap_or_default();
-        tinydict_core::audio::i16_to_f32(&samples)
+        let _ = self.thread.join();
+        tinydict_core::audio::i16_to_f32(&lock(&self.samples))
     }
+
+    /// The audio recorded so far, for the live text. The recording goes on.
+    pub fn snapshot(&self) -> Vec<f32> {
+        tinydict_core::audio::i16_to_f32(&lock(&self.samples))
+    }
+
+    /// The number of samples recorded so far (16 kHz).
+    pub fn len(&self) -> usize {
+        lock(&self.samples).len()
+    }
+}
+
+fn lock(samples: &Mutex<Vec<i16>>) -> MutexGuard<'_, Vec<i16>> {
+    samples.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Opens the default input as 16 kHz mono 16-bit (Windows converts the rate) and polls the
 /// buffers for `WHDR_DONE` until `stop` is set. The handle never leaves this thread.
-fn capture(stop: &AtomicBool, started: &mpsc::Sender<Result<(), String>>) -> Vec<i16> {
+fn capture(stop: &AtomicBool, started: &mpsc::Sender<Result<(), String>>, out: &Mutex<Vec<i16>>) {
     let format = WAVEFORMATEX {
         wFormatTag: WAVE_FORMAT_PCM as u16,
         nChannels: 1,
@@ -92,13 +114,12 @@ fn capture(stop: &AtomicBool, started: &mpsc::Sender<Result<(), String>>) -> Vec
         cbSize: 0,
     };
     let header_size = size_of::<WAVEHDR>() as u32;
-    let mut out = Vec::new();
     unsafe {
         let mut wave: HWAVEIN = null_mut();
         let r = waveInOpen(&mut wave, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL);
         if r != 0 {
             let _ = started.send(Err(format!("cannot open the microphone (error {r})")));
-            return out;
+            return;
         }
         // Heap memory, so the pointers the driver holds stay valid until the close.
         let mut data = vec![0i16; BUFFERS * BUFFER_SAMPLES];
@@ -120,7 +141,7 @@ fn capture(stop: &AtomicBool, started: &mpsc::Sender<Result<(), String>>) -> Vec
             }
             waveInClose(wave);
             let _ = started.send(Err(format!("cannot start the microphone (error {r})")));
-            return out;
+            return;
         }
         let _ = started.send(Ok(()));
 
@@ -133,7 +154,7 @@ fn capture(stop: &AtomicBool, started: &mpsc::Sender<Result<(), String>>) -> Vec
                 return false;
             }
             let n = (*h).dwBytesRecorded as usize / 2;
-            out.extend_from_slice(std::slice::from_raw_parts((*h).lpData as *const i16, n));
+            lock(out).extend_from_slice(std::slice::from_raw_parts((*h).lpData as *const i16, n));
             if requeue {
                 (*h).dwFlags &= !WHDR_DONE;
                 (*h).dwBytesRecorded = 0;
@@ -157,7 +178,6 @@ fn capture(stop: &AtomicBool, started: &mpsc::Sender<Result<(), String>>) -> Vec
         }
         waveInClose(wave);
     }
-    out
 }
 
 fn clipboard_error(e: arboard::Error) -> String {
@@ -169,6 +189,19 @@ pub fn paste(text: &str) -> Result<(), String> {
     // shortcut: only text is restored; an image on the clipboard is lost.
     let old = clipboard.get_text().ok();
     clipboard.set_text(text).map_err(clipboard_error)?;
+    // A modifier that is still held (for example Shift from the hotkey) would turn Ctrl+V
+    // into another shortcut, so wait until all are up (at most 2 s).
+    let held = || {
+        [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
+            .iter()
+            .any(|&vk| unsafe { GetAsyncKeyState(vk as i32) } < 0)
+    };
+    for _ in 0..200 {
+        if !held() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
     let key = |vk, flags| {
         let mut input = INPUT {
             r#type: INPUT_KEYBOARD,
