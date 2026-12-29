@@ -1,0 +1,8 @@
+//! All logic of the tinydict app. No OS code lives here, so every part is tested on any runner.
+
+pub mod audio;
+pub mod engine;
+pub mod flow;
+pub mod history;
+pub mod settings;
+pub mod text;

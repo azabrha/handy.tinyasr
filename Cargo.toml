@@ -1,0 +1,25 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/app", "tools/tinyasr-ref"]
+# The engine is a path dependency, not a member: its own profile and crate types stay out.
+exclude = ["vendor/tinyasr"]
+
+[workspace.package]
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+# One profile for tests and shipped builds: full speed for the engine, light for the rest,
+# so a cold build stays short on 2-core CI runners.
+[profile.ci]
+inherits = "release"
+opt-level = 1
+debug = 0
+incremental = false
+codegen-units = 16
+
+[profile.ci.package.tinyasr]
+opt-level = 3
+
+[profile.ci.build-override]
+opt-level = 0

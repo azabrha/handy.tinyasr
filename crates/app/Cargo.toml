@@ -1,0 +1,47 @@
+[package]
+name = "tinydict"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Tray-only push-to-talk dictation for Persian and English with tinyasr."
+
+[dependencies]
+tinydict-core = { path = "../core" }
+tray-icon = "0.29"
+global-hotkey = "0.11"
+arboard = { version = "3", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+cpal = "0.18"
+block2 = "0.6"
+objc2 = "0.6"
+# Only the parts in use: the default features build all of AppKit and Foundation.
+objc2-foundation = { version = "0.3", default-features = false, features = [
+  "std",
+  "block2",
+  "NSDate",
+  "NSTimer",
+] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+  "std",
+  "NSApplication",
+  "NSResponder",
+  "NSRunningApplication",
+] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = [
+  "std",
+  "CGEvent",
+  "CGEventTypes",
+  "CGRemoteOperation",
+] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Media_Audio",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Registry",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+] }

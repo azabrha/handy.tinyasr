@@ -1,0 +1,167 @@
+//! The macOS layer: AppKit event loop, cpal microphone, Cmd+V paste, LaunchAgent autostart.
+
+use block2::RcBlock;
+use cpal::SampleFormat;
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use objc2::MainThreadMarker;
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+use objc2_core_graphics::{CGEvent, CGEventFlags, CGEventTapLocation};
+use objc2_foundation::NSTimer;
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::ptr::NonNull;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tinydict_core::audio::{i16_to_f32, to_mono_16k};
+
+const LAUNCH_AGENT: &str = "Library/LaunchAgents/com.azabrha.tinydict.plist";
+/// `kVK_ANSI_V`: the physical V key, so the paste works with any keyboard layout.
+const KEY_V: u16 = 9;
+
+pub fn run_loop(tick: impl FnMut() -> bool + 'static) -> ! {
+    let mtm = MainThreadMarker::new().expect("run_loop must run on the main thread");
+    let app = NSApplication::sharedApplication(mtm);
+    // A menu bar app: no Dock icon and no main menu.
+    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    let tick = RefCell::new(tick);
+    let block = RcBlock::new(move |_: NonNull<NSTimer>| {
+        if !(tick.borrow_mut())() {
+            std::process::exit(0);
+        }
+    });
+    // shortcut: the timer runs in the default run loop mode only, so it pauses while the
+    // tray menu is open; key events wait in their channel until the menu closes.
+    let _timer =
+        unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.015, true, &block) };
+    app.run();
+    std::process::exit(0)
+}
+
+pub struct Mic {
+    stream: cpal::Stream,
+    samples: Arc<Mutex<Vec<f32>>>,
+    channels: u16,
+    rate: u32,
+}
+
+impl Mic {
+    pub fn start() -> Result<Mic, String> {
+        let device = cpal::default_host()
+            .default_input_device()
+            .ok_or("no microphone found")?;
+        let config = device.default_input_config().map_err(|e| e.to_string())?;
+        let (channels, rate) = (config.channels(), config.sample_rate());
+        let samples = Arc::new(Mutex::new(Vec::new()));
+        let buf = samples.clone();
+        let on_error = |e: cpal::Error| eprintln!("tinydict: microphone: {e}");
+        let stream = match config.sample_format() {
+            SampleFormat::F32 => device.build_input_stream(
+                config.into(),
+                move |data: &[f32], _: &_| lock(&buf).extend_from_slice(data),
+                on_error,
+                None,
+            ),
+            SampleFormat::I16 => device.build_input_stream(
+                config.into(),
+                move |data: &[i16], _: &_| lock(&buf).extend(i16_to_f32(data)),
+                on_error,
+                None,
+            ),
+            other => return Err(format!("unsupported microphone sample format: {other:?}")),
+        }
+        .map_err(|e| e.to_string())?;
+        stream.play().map_err(|e| e.to_string())?;
+        Ok(Mic {
+            stream,
+            samples,
+            channels,
+            rate,
+        })
+    }
+
+    pub fn stop(self) -> Vec<f32> {
+        drop(self.stream);
+        let samples = std::mem::take(&mut *lock(&self.samples));
+        to_mono_16k(&samples, self.channels, self.rate)
+    }
+}
+
+fn lock(samples: &Mutex<Vec<f32>>) -> std::sync::MutexGuard<'_, Vec<f32>> {
+    samples.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn paste(text: &str) -> Result<(), String> {
+    let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+    let old = clipboard.get_text().ok();
+    clipboard.set_text(text).map_err(|e| e.to_string())?;
+    for down in [true, false] {
+        let event = CGEvent::new_keyboard_event(None, KEY_V, down)
+            .ok_or("cannot create the Cmd+V key event")?;
+        CGEvent::set_flags(Some(&*event), CGEventFlags::MaskCommand);
+        // The session tap: macOS 27.3 drops synthetic keys posted to the HID tap.
+        CGEvent::post(CGEventTapLocation::SessionEventTap, Some(&*event));
+    }
+    // The target app reads the clipboard after it gets the key; give it time first.
+    std::thread::sleep(Duration::from_millis(200));
+    // Restore only if the clipboard still holds our text, so a newer copy is kept.
+    if let Some(old) = old
+        && clipboard.get_text().ok().as_deref() == Some(text)
+    {
+        let _ = clipboard.set_text(old);
+    }
+    Ok(())
+}
+
+/// `TinyDict.app/Contents/Resources/models`, found from `Contents/MacOS/tinydict`.
+pub fn models_dir() -> PathBuf {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let contents = exe.parent().and_then(Path::parent).unwrap_or(Path::new(""));
+    contents.join("Resources/models")
+}
+
+pub fn config_file() -> PathBuf {
+    home().join("Library/Application Support/tinydict/settings.txt")
+}
+
+pub fn set_autostart(on: bool) -> Result<(), String> {
+    let path = home().join(LAUNCH_AGENT);
+    if !on {
+        return match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        };
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = exe
+        .to_string_lossy()
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    let plist = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.azabrha.tinydict</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{exe}</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+</dict>
+</plist>
+"#
+    );
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, plist).map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+fn home() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default()
+}

@@ -1,0 +1,17 @@
+Test audio for the tinyasr tests (16 kHz, mono, 16-bit PCM WAV).
+
+en_0.wav .. en_7.wav
+  LibriSpeech dev-clean, speaker 1272, utterances 1272-128104-0000 .. 0007,
+  taken from the Hugging Face dataset hf-internal-testing/librispeech_asr_dummy.
+  LibriSpeech: Vassil Panayotov, Guoguo Chen, Daniel Povey, Sanjeev Khudanpur.
+  License: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+
+fa_0.wav .. fa_3.wav
+  FLEURS, language fa_ir, test split (google/fleurs on Hugging Face), files
+  10039392309700583023, 10051486205118679596, 1010306930168345338,
+  10124979281588232806. Converted from 32-bit float to 16-bit PCM.
+  License: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+
+tools/tinyasr-test-data.sh joins each language's files, with 1.5 s of silence
+between them, into one long file (en_long.wav, fa_long.wav) for the tests of
+long audio, paragraphs and the live path.

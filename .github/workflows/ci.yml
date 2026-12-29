@@ -1,0 +1,130 @@
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+# A new push to the same branch stops the old run: old runs only waste minutes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --check
+      - run: cargo clippy -p tinydict-core -p tinyasr-ref --profile ci --all-targets -- -D warnings
+
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@nextest
+      - run: cargo nextest run -p tinydict-core --cargo-profile ci --lib --no-tests=pass
+
+  # Exact match with tools/tinyasr-ref, one job per model and CPU family
+  # (x86_64 kernels on ubuntu, as on Windows x64; aarch64 kernels on macOS).
+  accept:
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [fa, en]
+        os: [ubuntu-latest, macos-15]
+        include:
+          - lang: fa
+            model: fa
+          - lang: en
+            model: en-ru-uk
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    env:
+      DATA: ${{ github.workspace }}/target/tinyasr-test-data
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@nextest
+      - uses: actions/cache@v4
+        with:
+          path: target/tinyasr-test-data/gz
+          key: models-${{ matrix.model }}-${{ hashFiles('models.rev', 'models.sha256') }}
+          enableCrossOsArchive: true
+      - run: tools/tinyasr-test-data.sh ${{ matrix.model }}
+      - name: reference text (tinyasr-ref)
+        run: |
+          cargo build -p tinyasr-ref --profile ci
+          mkdir -p "$DATA/expected"
+          target/ci/tinyasr-ref --model "$DATA/models/${{ matrix.model }}.tzf" \
+            --vad "$DATA/models/silero_vad.onnx" --lang ${{ matrix.lang }} \
+            --threads "$(getconf _NPROCESSORS_ONLN)" --out "$DATA/expected" \
+            "$DATA"/audio/${{ matrix.lang }}_*.wav
+      - name: app text equals reference text
+        if: hashFiles('crates/core/tests/accept.rs') != ''
+        env:
+          TINYASR_MODELS: ${{ env.DATA }}/models
+          TINYASR_AUDIO: ${{ env.DATA }}/audio
+          TINYASR_EXPECTED: ${{ env.DATA }}/expected
+          TINYASR_LANG: ${{ matrix.lang }}
+        run: cargo nextest run -p tinydict-core --cargo-profile ci --test accept --test lid
+
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build -p tinydict --profile ci
+      # The same model caches as the accept job, restore only, so those caches stay small.
+      # The script downloads what is missing.
+      - uses: actions/cache/restore@v4
+        with:
+          path: target/tinyasr-test-data/gz
+          key: models-fa-${{ hashFiles('models.rev', 'models.sha256') }}
+          enableCrossOsArchive: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: target/tinyasr-test-data/gz
+          key: models-en-ru-uk-${{ hashFiles('models.rev', 'models.sha256') }}
+          enableCrossOsArchive: true
+      - shell: bash
+        run: bash tools/tinyasr-test-data.sh fa en-ru-uk
+      - name: bundle TinyDict.app
+        if: runner.os == 'macOS'
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: packaging/macos/bundle.sh
+      - if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: TinyDict-macos-arm64
+          path: target/bundle/TinyDict-macos-arm64.zip
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: packaging/windows/package.ps1
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: TinyDict-windows-x64
+          path: TinyDict-windows-x64.zip
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
