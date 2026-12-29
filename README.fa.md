@@ -54,6 +54,7 @@ TinyDict یک برنامهٔ کوچک دیکته برای فارسی و انگل
   - **After stop**: یکی از `Paste into the app` (پیش‌فرض)، `Copy to clipboard` یا `Only show` (فقط نمایش در پنل).
   - **Accuracy / speed**: پهنای beam در tinyasr، یکی از `1`، `2` یا `4` (پیش‌فرض). اندازه‌گیری روی صداهای
     آزمون: WER انگلیسی با beam 1 برابر ۱۱٪ و با beam 2 یا 4 برابر ۹٪ است؛ فارسی در همه ۴٪.
+    beam 1 سریع‌تر هم نبود، پس `4` بهترین انتخاب است.
     beam 8 ارائه نمی‌شود، چون از beam 4 دقیق‌تر نبود.
   - **Panel buttons**: نمایش یا پنهان کردن دکمه‌های Record، Copy، Paste و Settings.
   - **Start at login**: اجرای TinyDict هنگام ورود به سیستم.

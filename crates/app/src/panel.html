@@ -136,8 +136,7 @@
   const STOP = '<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>';
   let state = null;
   // The same words as beam_label in tray.rs.
-  const beamLabel = b => b === "1" ? "Fastest (beam 1)" : b === "4" ? "Default (beam 4)"
-    : +b > 4 ? "Slowest (beam " + b + ")" : "Faster (beam " + b + ")";
+  const beamLabel = b => b === "1" ? "Less accurate (beam 1)" : b === "4" ? "Default (beam 4)" : "Beam " + b;
 
   // Not named showSettings: a top-level function is also window.showSettings, and the line
   // below would replace it with a function that calls itself.

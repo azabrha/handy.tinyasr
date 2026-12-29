@@ -225,10 +225,10 @@ impl Tray {
 /// The menu text of a beam width (the same words as in panel.html).
 fn beam_label(beam: usize) -> String {
     match beam {
-        1 => "Fastest (beam 1)".to_string(),
+        // Measured: beam 1 is less accurate and not faster than beam 2 or 4.
+        1 => "Less accurate (beam 1)".to_string(),
         4 => "Default (beam 4)".to_string(),
-        b if b > 4 => format!("Slowest (beam {b})"),
-        b => format!("Faster (beam {b})"),
+        b => format!("Beam {b}"),
     }
 }
 
