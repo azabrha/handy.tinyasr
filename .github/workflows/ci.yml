@@ -3,7 +3,6 @@ name: ci
 on:
   push:
     branches: ["**"]
-    tags: ["v*"]
   workflow_dispatch:
 
 # A new push to the same branch stops the old run: old runs only waste minutes.
@@ -88,8 +87,6 @@ jobs:
         os: [windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 6
-    permissions:
-      contents: write # only the release step on a v* tag writes
     steps:
       - uses: actions/checkout@v7
       - run: cargo build -p tinydict --profile ci
@@ -132,8 +129,35 @@ jobs:
           retention-days: 3
           compression-level: 0
           if-no-files-found: error
-      - if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
+
+  # Every green run on main publishes a release with the next patch version.
+  # A failed run never reaches this job, so it does not use up a version.
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: [lint, core, accept, app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
         with:
-          files: TinyDict-*.zip
-          fail_on_unmatched_files: true
+          name: TinyDict-windows-x64
+      - name: publish the next version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          last=$(gh api "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref' \
+            | sed 's|^refs/tags/v||' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1) || true  # no tag yet: grep finds nothing
+          if [ -z "$last" ]; then
+            tag=v1.0.1
+          else
+            IFS=. read -r major minor patch <<< "$last"
+            tag="v$major.$minor.$((patch + 1))"
+          fi
+          echo "== last: ${last:-none}, new: $tag"
+          # gh uploads the assets to a draft first and makes the tag only when all is done,
+          # so a failed upload leaves no tag behind.
+          gh release create "$tag" TinyDict-windows-x64.zip \
+            --target "$GITHUB_SHA" --title "$tag" --generate-notes

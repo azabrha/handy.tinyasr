@@ -64,7 +64,8 @@ All builds and tests run on GitHub Actions (`.github/workflows/ci.yml`):
   for Persian and English, on Linux x64 and Linux ARM.
 - `app`: builds `tinydict.exe` and packs `TinyDict-windows-x64.zip`.
 
-A tag `v*` also publishes the zip on the Releases page.
+- `release`: when every job on `main` passes, the zip is published on the Releases page
+  with the next patch version (`v1.0.1`, `v1.0.2`, ...). A failed run uses no version.
 
 To build by hand:
 

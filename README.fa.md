@@ -73,7 +73,7 @@ models.sha256         model checksums
 - `accept`: موتور برنامه باید برای فارسی و انگلیسی دقیقاً همان متنی را بدهد که `tools/tinyasr-ref` می‌دهد؛ روی Linux x64 و Linux ARM.
 - `app`: ساخت `tinydict.exe` و بسته‌بندی `TinyDict-windows-x64.zip`.
 
-با ساختن یک tag به شکل `v*`، فایل zip در صفحهٔ Releases هم منتشر می‌شود.
+- `release`: وقتی همهٔ کارها روی `main` موفق شوند، فایل zip با نسخهٔ patch بعدی (`v1.0.1`، `v1.0.2`، ...) در صفحهٔ Releases منتشر می‌شود. اجرای ناموفق هیچ نسخه‌ای مصرف نمی‌کند.
 
 برای ساخت دستی:
 
