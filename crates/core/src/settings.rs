@@ -174,7 +174,7 @@ mod tests {
         assert_eq!(s.hotkey, DEFAULT_HOTKEY);
         assert!(s.autostart);
         // Old hotkey names, too long names and empty names give the default.
-        for bad in ["ctrl-shift-space", "f9 ", &"A+".repeat(21), ""] {
+        for bad in ["ctrl-shift-space", "f 9", &"A+".repeat(21), ""] {
             std::fs::write(&path, format!("hotkey={bad}\n")).unwrap();
             assert_eq!(Settings::load(&path).hotkey, DEFAULT_HOTKEY, "{bad:?}");
         }

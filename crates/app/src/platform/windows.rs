@@ -147,7 +147,7 @@ fn capture(stop: &AtomicBool, started: &mpsc::Sender<Result<(), String>>, out: &
 
         // The driver fills the buffers in queue order, so read them in the same order.
         let mut next = 0;
-        let mut take = |i: usize, requeue: bool| -> bool {
+        let take = |i: usize, requeue: bool| -> bool {
             let h = hdr.add(i);
             // WAVEHDR is packed, so no reference to its fields; the driver sets the flag.
             if (&raw const (*h).dwFlags).read_unaligned() & WHDR_DONE == 0 {
