@@ -149,15 +149,13 @@ fn create_panel(mtm: MainThreadMarker) -> Result<Retained<NSPanel>, String> {
     let style = NSWindowStyleMask::Titled
         | NSWindowStyleMask::FullSizeContentView
         | NSWindowStyleMask::NonactivatingPanel;
-    let panel = unsafe {
-        NSPanel::initWithContentRect_styleMask_backing_defer(
-            NSPanel::alloc(mtm),
-            rect,
-            style,
-            NSBackingStoreType::Buffered,
-            false,
-        )
-    };
+    let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
+        NSPanel::alloc(mtm),
+        rect,
+        style,
+        NSBackingStoreType::Buffered,
+        false,
+    );
     unsafe { panel.setReleasedWhenClosed(false) };
     panel.setFloatingPanel(true);
     panel.setHidesOnDeactivate(false);

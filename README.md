@@ -21,13 +21,24 @@ The app lives in the system tray. A small panel shows the status and the text wh
 | Platform | State |
 | --- | --- |
 | Windows x64 | built and packaged by CI |
-| macOS ARM | code is in the repository; the CI build is paused for now |
+| macOS ARM (Apple silicon) | built and packaged by CI (ad-hoc signed); not tested on a Mac yet |
 
 ## Install (Windows)
 
 1. Download `TinyDict-windows-x64.zip` from the Releases page of this repository.
 2. Unpack it to any folder. Keep `tinydict.exe` and the `models` folder together.
 3. Run `tinydict.exe`. The icon appears in the system tray.
+
+## Install (macOS)
+
+1. Download `TinyDict-macos-arm64.zip` from the Releases page and unpack it.
+   Move `TinyDict.app` to `Applications`.
+2. Open it. The app is ad-hoc signed, so macOS blocks it the first time: open
+   **System Settings** > **Privacy & Security** and click **Open Anyway**.
+3. Allow the microphone when macOS asks. For the paste, allow TinyDict in
+   **Privacy & Security** > **Accessibility** (the app opens this page when it needs it).
+   With ad-hoc signing, a new version needs this permission again.
+4. Updates on macOS: the app finds a new version, and **Open the page** opens its release page.
 
 ## Use
 
@@ -98,7 +109,7 @@ All builds and tests run on GitHub Actions (`.github/workflows/ci.yml`):
 - `core`: unit tests of `crates/core` on Linux x64 and Linux ARM.
 - `accept`: the app engine must give exactly the same text as `tools/tinyasr-ref`,
   for Persian and English, on Linux x64 and Linux ARM.
-- `app`: builds `tinydict.exe` and packs `TinyDict-windows-x64.zip`.
+- `app`: builds `tinydict.exe` and packs `TinyDict-windows-x64.zip` (Windows), and builds, signs and zips `TinyDict.app` (`TinyDict-macos-arm64.zip`, macOS).
 
 - `release`: when every job on `main` passes, the zip is published on the Releases page
   with the next patch version (`v1.0.1`, `v1.0.2`, ...). A failed run uses no version.

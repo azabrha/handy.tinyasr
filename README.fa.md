@@ -25,7 +25,7 @@ TinyDict یک برنامهٔ کوچک دیکته برای فارسی و انگل
 | Platform | State |
 | --- | --- |
 | Windows x64 | built and packaged by CI |
-| macOS ARM | code is in the repository; the CI build is paused for now |
+| macOS ARM (Apple silicon) | built and packaged by CI (ad-hoc signed); not tested on a Mac yet |
 
 </div>
 
@@ -34,6 +34,13 @@ TinyDict یک برنامهٔ کوچک دیکته برای فارسی و انگل
 1. فایل `TinyDict-windows-x64.zip` را از صفحهٔ Releases این مخزن دریافت کنید.
 2. آن را در هر پوشه‌ای باز کنید. `tinydict.exe` و پوشهٔ `models` باید کنار هم بمانند.
 3. `tinydict.exe` را اجرا کنید. نماد برنامه در system tray ظاهر می‌شود.
+
+## نصب (macOS)
+
+1. فایل `TinyDict-macos-arm64.zip` را از صفحهٔ Releases دریافت و باز کنید. `TinyDict.app` را به پوشهٔ `Applications` ببرید.
+2. آن را باز کنید. امضای برنامه ad-hoc است، پس macOS بار اول جلوی اجرای آن را می‌گیرد: **System Settings** > **Privacy & Security** را باز کنید و **Open Anyway** را بزنید.
+3. وقتی macOS اجازهٔ میکروفون را خواست، آن را بدهید. برای چسباندن متن، TinyDict را در **Privacy & Security** > **Accessibility** مجاز کنید (برنامه هر وقت لازم باشد همین صفحه را باز می‌کند). با امضای ad-hoc، هر نسخهٔ تازه دوباره به این اجازه نیاز دارد.
+4. به‌روزرسانی در macOS: برنامه نسخهٔ جدید را پیدا می‌کند و دکمهٔ **Open the page** صفحهٔ ریلیز آن را باز می‌کند.
 
 ## استفاده
 
@@ -103,7 +110,7 @@ models.sha256         model checksums
 - `panel`: آزمون صفحهٔ پنل (`crates/app/src/panel.html`) در jsdom (`tests/panel`).
 - `core`: آزمون‌های واحد `crates/core` روی Linux x64 و Linux ARM.
 - `accept`: موتور برنامه باید برای فارسی و انگلیسی دقیقاً همان متنی را بدهد که `tools/tinyasr-ref` می‌دهد؛ روی Linux x64 و Linux ARM.
-- `app`: ساخت `tinydict.exe` و بسته‌بندی `TinyDict-windows-x64.zip`.
+- `app`: ساخت `tinydict.exe` و بسته‌بندی `TinyDict-windows-x64.zip` (Windows)، و ساخت، امضا و فشرده‌سازی `TinyDict.app` (`TinyDict-macos-arm64.zip`، macOS).
 
 - `release`: وقتی همهٔ کارها روی `main` موفق شوند، فایل zip با نسخهٔ patch بعدی (`v1.0.1`، `v1.0.2`، ...) در صفحهٔ Releases منتشر می‌شود. اجرای ناموفق هیچ نسخه‌ای مصرف نمی‌کند. کار `app` همین نسخه را داخل برنامه قرار می‌دهد (`TINYDICT_VERSION`). ریلیز برای به‌روزرسانی خودکار، فایل‌های `tinydict-windows-x64.exe` و `models.sha256` را هم دارد.
 
