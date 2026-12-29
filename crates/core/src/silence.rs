@@ -23,7 +23,7 @@ impl Silence {
     pub fn push(&mut self, samples: &[f32]) {
         self.partial.extend_from_slice(samples);
         let full = self.partial.len() / FRAME * FRAME;
-        for frame in self.partial[..full].chunks_exact(FRAME) {
+        for frame in self.partial[..full].as_chunks::<FRAME>().0 {
             let rms = (frame.iter().map(|s| s * s).sum::<f32>() / FRAME as f32).sqrt();
             self.loudest = self.loudest.max(rms);
             self.frames.push(rms);
