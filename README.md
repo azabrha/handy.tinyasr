@@ -44,6 +44,11 @@ The app lives in the system tray. A small panel shows the status and the text wh
   click one to copy it) and **Quit**.
 - Settings: the window grows and shows four categories. Changes are saved at once. The dictate hotkey brings the text view back.
   - **General** > **Start at login**: start TinyDict when you log in.
+  - **General** > **Updates**: the version, **Check for updates** and **Update automatically**
+    (on by default: a check once a day, the install only while you do not dictate). An update
+    downloads only the new `tinydict.exe`, puts it in place of the old one and starts it again.
+    Your settings stay, because they are stored apart from the program. A release with new
+    models needs the full zip: then the app opens the release page.
   - **Recording** > **Language**: `Auto (Persian / English)` (detect Persian or English),
     `Persian`, `English`.
   - **Recording** > **Auto stop on silence**: `Off`, `1 s`, `2 s`, `3 s`, `5 s`. The recording stops after this
@@ -76,6 +81,7 @@ crates/app/           tray app and platform code (Windows, macOS)
 packaging/            Windows zip and macOS bundle scripts
 tools/tinyasr-ref/    reference transcriber for the acceptance tests
 tools/tinyasr-test-data.sh  downloads and checks the model files
+tools/next-version.sh       prints the next release version for CI
 tests/tinyasr/        test audio and its sources
 tests/panel/          tests of the panel page (Node.js, jsdom)
 vendor/tinyasr/       tinyasr, unchanged
@@ -96,6 +102,8 @@ All builds and tests run on GitHub Actions (`.github/workflows/ci.yml`):
 
 - `release`: when every job on `main` passes, the zip is published on the Releases page
   with the next patch version (`v1.0.1`, `v1.0.2`, ...). A failed run uses no version.
+  The `app` job builds this version into the program (`TINYDICT_VERSION`). The release also
+  has `tinydict-windows-x64.exe` and `models.sha256` for the self-update.
 
 To build by hand:
 

@@ -8,4 +8,5 @@ pub mod settings;
 pub mod silence;
 pub mod text;
 pub mod ui;
+pub mod update;
 pub mod wer;

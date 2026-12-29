@@ -14,9 +14,10 @@ function state(over = {}) {
       lang: "auto", hotkey: "Ctrl+Shift+B", panel_hotkey: "Ctrl+Shift+M", cancel_hotkey: "Esc",
       autostart: "false", auto_stop: "2", after_stop: "paste", keep_clipboard: "false",
       press_after_paste: "false", press_keys: "Enter", hide_panel: "false",
-      buttons: "record,copy,settings", beam: "4",
+      buttons: "record,copy,settings", beam: "4", auto_update: "true",
     },
     autoStopChoices: ["0", "1", "2", "3", "5"], beamChoices: ["1", "2", "4"],
+    update: { version: "1.0.12", state: "idle", tag: "", detail: "", checkedAt: 0 },
     ...over,
   };
 }
@@ -229,4 +230,60 @@ test("After stop shows only the options that fit, and says what will happen", ()
   assert.deepEqual(visible(), ["row-show"]);
   assert.equal($("say").textContent, "After you stop: show it in the panel.");
   assert.equal($("hideHint").textContent, "Bring it back with Ctrl+Shift+M or the tray.");
+});
+
+test("Updates: every state has its text and button, and the button sends its action", () => {
+  const { w, $, sent, errors } = page();
+  const up = over => state({ update: { version: "1.0.12", state: "idle", tag: "", detail: "", checkedAt: 0, ...over } });
+  const cases = [
+    [{}, "Version 1.0.12", "Not checked yet.", "Check for updates", "update-check"],
+    [{ state: "checking" }, "Version 1.0.12", "Checking for updates...", "Checking...", null],
+    [{ state: "latest", checkedAt: 1798500000000 }, "Version 1.0.12", "\u2713 You have the latest version.", "Check for updates", "update-check"],
+    [{ state: "available", tag: "v1.0.13" }, "Version 1.0.13 is available", "You have 1.0.12.", "Update now", "update-now"],
+    [{ state: "downloading", tag: "v1.0.13", detail: "3.5" }, "Downloading 1.0.13...", "3.5 MB", "Cancel", "update-cancel"],
+    [{ state: "installing", tag: "v1.0.13" }, "Installing 1.0.13...", "tinydict closes and opens again in a moment.", "Restarting...", null],
+    [{ state: "needs-zip", tag: "v2.0.0" }, "Version 2.0.0 is available", null, "Open the page", "update-page"],
+    [{ state: "failed", detail: "no connection to GitHub" }, "Version 1.0.12", "no connection to GitHub", "Try again", "update-check"],
+    [{ version: "dev" }, "Development build (no updates)", "Not checked yet.", "Check for updates", "update-check"],
+  ];
+  for (const [over, title, info, label, action] of cases) {
+    w.render(up(over));
+    const name = JSON.stringify(over);
+    assert.equal($("upTitle").textContent, title, name);
+    if (info) assert.equal($("upInfo").textContent, info, name);
+    assert.equal($("upBtn").textContent, label, name);
+    assert.equal($("upBtn").disabled, action === null, name);
+    if (action) {
+      $("upBtn").click();
+      assert.equal(sent.at(-1), action, name);
+    }
+    assert.equal($("upBar").hidden, over.state !== "downloading", name);
+  }
+  // A date, not "Not checked yet", after a check.
+  w.render(up({ state: "idle", checkedAt: 1798500000000 }));
+  assert.match($("upInfo").textContent, /^Last checked: /);
+  assert.deepEqual(errors, []);
+});
+
+test("Updates: a line above the text tells about a new version; the switch saves", () => {
+  const { w, $, sent } = page();
+  w.render(state());
+  assert.equal($("upNotice").hidden, true);
+  assert.equal($("auto_update").checked, true);
+  w.render(state({ update: { version: "1.0.12", state: "available", tag: "v1.0.13", detail: "", checkedAt: 1 } }));
+  assert.equal($("upNotice").hidden, false);
+  assert.equal($("upNoticeText").textContent, "Version 1.0.13 is available.");
+  $("upNoticeBtn").click();
+  assert.equal(sent.at(-1), "update-now");
+  assert.equal($("upNotes").hidden, false);
+  $("upNotes").click();
+  assert.equal(sent.at(-1), "update-page");
+  w.render(state({ update: { version: "1.0.12", state: "needs-zip", tag: "v2.0.0", detail: "", checkedAt: 1 } }));
+  assert.equal($("upNoticeBtn").textContent, "Download");
+  $("upNoticeBtn").click();
+  assert.equal(sent.at(-1), "update-page");
+  w.render(state({ update: { version: "1.0.12", state: "downloading", tag: "v1.0.13", detail: "1.0", checkedAt: 1 } }));
+  assert.equal($("upNotice").hidden, true);
+  $("auto_update").click();
+  assert.equal(sent.at(-1), "set:auto_update=false");
 });

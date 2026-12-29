@@ -50,6 +50,7 @@ TinyDict یک برنامهٔ کوچک دیکته برای فارسی و انگل
   می‌شود) و **Quit**.
 - تنظیمات: پنجره بزرگ‌تر می‌شود و چهار دسته نشان می‌دهد. تغییرات بی‌درنگ ذخیره می‌شوند. میانبر ضبط، نمای متن را برمی‌گرداند.
   - **General** > **Start at login**: اجرای TinyDict هنگام ورود به سیستم.
+  - **General** > **Updates**: نسخهٔ برنامه، دکمهٔ **Check for updates** و گزینهٔ **Update automatically** (به‌طور پیش‌فرض روشن است: روزی یک بار بررسی می‌کند و فقط وقتی دیکته نمی‌کنید نصب می‌کند). به‌روزرسانی فقط `tinydict.exe` جدید را دریافت می‌کند، آن را جای فایل قبلی می‌گذارد و برنامه را دوباره اجرا می‌کند. تنظیمات شما می‌ماند، چون جدا از برنامه ذخیره می‌شود. نسخه‌ای که مدل‌های تازه دارد به zip کامل نیاز دارد؛ در آن حالت برنامه صفحهٔ ریلیز را باز می‌کند.
   - **Recording** > **Language**: گزینهٔ `Auto (Persian / English)` (تشخیص خودکار فارسی یا
     انگلیسی)، `Persian` و `English`.
   - **Recording** > **Auto stop on silence**: یکی از `Off`، `1 s`، `2 s`، `3 s` و `5 s`. ضبط پس از این مقدار
@@ -84,6 +85,7 @@ crates/app/           tray app and platform code (Windows, macOS)
 packaging/            Windows zip and macOS bundle scripts
 tools/tinyasr-ref/    reference transcriber for the acceptance tests
 tools/tinyasr-test-data.sh  downloads and checks the model files
+tools/next-version.sh       prints the next release version for CI
 tests/tinyasr/        test audio and its sources
 tests/panel/          tests of the panel page (Node.js, jsdom)
 vendor/tinyasr/       tinyasr, unchanged
@@ -103,7 +105,7 @@ models.sha256         model checksums
 - `accept`: موتور برنامه باید برای فارسی و انگلیسی دقیقاً همان متنی را بدهد که `tools/tinyasr-ref` می‌دهد؛ روی Linux x64 و Linux ARM.
 - `app`: ساخت `tinydict.exe` و بسته‌بندی `TinyDict-windows-x64.zip`.
 
-- `release`: وقتی همهٔ کارها روی `main` موفق شوند، فایل zip با نسخهٔ patch بعدی (`v1.0.1`، `v1.0.2`، ...) در صفحهٔ Releases منتشر می‌شود. اجرای ناموفق هیچ نسخه‌ای مصرف نمی‌کند.
+- `release`: وقتی همهٔ کارها روی `main` موفق شوند، فایل zip با نسخهٔ patch بعدی (`v1.0.1`، `v1.0.2`، ...) در صفحهٔ Releases منتشر می‌شود. اجرای ناموفق هیچ نسخه‌ای مصرف نمی‌کند. کار `app` همین نسخه را داخل برنامه قرار می‌دهد (`TINYDICT_VERSION`). ریلیز برای به‌روزرسانی خودکار، فایل‌های `tinydict-windows-x64.exe` و `models.sha256` را هم دارد.
 
 برای ساخت دستی:
 

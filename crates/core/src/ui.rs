@@ -22,6 +22,14 @@ pub enum Command {
     Drag,
     /// Change one setting: `set:key=value`, checked by `Settings::apply`.
     Set(String, String),
+    /// Look for a new version now (the "Check for updates" button).
+    UpdateCheck,
+    /// Download and install the new version ("Update now").
+    UpdateNow,
+    /// Stop the download.
+    UpdateCancel,
+    /// Open the release page in the browser ("What is new", or the full zip).
+    UpdatePage,
 }
 
 impl Command {
@@ -37,6 +45,10 @@ impl Command {
             "record-hotkey:panel_hotkey" => Command::RecordHotkey("panel_hotkey".into()),
             "record-hotkey:press_keys" => Command::RecordHotkey("press_keys".into()),
             "record-hotkey:cancel_hotkey" => Command::RecordHotkey("cancel_hotkey".into()),
+            "update-check" => Command::UpdateCheck,
+            "update-now" => Command::UpdateNow,
+            "update-cancel" => Command::UpdateCancel,
+            "update-page" => Command::UpdatePage,
             _ => {
                 let (key, value) = text.strip_prefix("set:")?.split_once('=')?;
                 Command::Set(key.to_string(), value.to_string())
@@ -58,6 +70,8 @@ pub struct State<'a> {
     /// for new keys; empty when none.
     pub recording_hotkey: &'a str,
     pub settings: &'a Settings,
+    /// `update::Update::to_json`.
+    pub update: &'a str,
 }
 
 /// `s` as a JSON string literal, with quotes. Control characters, quotes, backslashes and
@@ -100,7 +114,8 @@ impl State<'_> {
         let beams: Vec<String> = BEAM_CHOICES.iter().map(usize::to_string).collect();
         format!(
             "{{\"status\":{},\"error\":{},\"text\":{},\"recording\":{},\"busy\":{},\
-             \"recordingHotkey\":{},\"settings\":{{{}}},\"autoStopChoices\":{},\"beamChoices\":{}}}",
+             \"recordingHotkey\":{},\"settings\":{{{}}},\"autoStopChoices\":{},\"beamChoices\":{},\
+             \"update\":{}}}",
             json_string(self.status),
             self.error,
             json_string(self.text),
@@ -110,6 +125,7 @@ impl State<'_> {
             settings.join(","),
             json_list(&auto_stop),
             json_list(&beams),
+            self.update,
         )
     }
 }
@@ -142,6 +158,10 @@ mod tests {
         );
         assert_eq!(Command::parse("ready"), Some(Command::Ready));
         assert_eq!(Command::parse("drag"), Some(Command::Drag));
+        assert_eq!(Command::parse("update-check"), Some(Command::UpdateCheck));
+        assert_eq!(Command::parse("update-now"), Some(Command::UpdateNow));
+        assert_eq!(Command::parse("update-cancel"), Some(Command::UpdateCancel));
+        assert_eq!(Command::parse("update-page"), Some(Command::UpdatePage));
         assert_eq!(
             Command::parse("set:hotkey=Ctrl+Shift+B"),
             Some(Command::Set("hotkey".into(), "Ctrl+Shift+B".into()))
@@ -161,6 +181,8 @@ mod tests {
             "record-hotkey",
             "record-hotkey:lang",
             "Cancel",
+            "update",
+            "update-now ",
             // The Paste button is gone.
             "paste",
         ] {
@@ -188,6 +210,7 @@ mod tests {
             busy: false,
             recording_hotkey: "panel_hotkey",
             settings: &settings,
+            update: "{\"state\":\"idle\"}",
         }
         .to_json();
         for part in [
@@ -209,6 +232,8 @@ mod tests {
             "\"autoStopChoices\":[\"0\",\"1\",\"2\",\"3\",\"5\"]",
             "\"beamChoices\":[\"1\",\"2\",\"4\"]",
             "\"beam\":\"4\"",
+            "\"auto_update\":\"true\"",
+            "\"update\":{\"state\":\"idle\"}",
         ] {
             assert!(json.contains(part), "{part} not in {json}");
         }

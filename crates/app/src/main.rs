@@ -3,6 +3,7 @@
 
 mod platform;
 mod tray;
+mod update;
 
 use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
@@ -19,6 +20,7 @@ use tinydict_core::settings::{
 };
 use tinydict_core::silence::Silence;
 use tinydict_core::ui::{Command, State};
+use tinydict_core::update::{Update, release_page};
 use tray::{Click, Tray};
 use tray_icon::menu::MenuEvent;
 
@@ -36,8 +38,12 @@ struct Done {
 
 /// How often the live text is updated while recording.
 const LIVE_EVERY: Duration = Duration::from_secs(1);
+/// The first automatic update check comes this long after the start, then once a day.
+const FIRST_CHECK: Duration = Duration::from_secs(10);
+const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
 fn main() {
+    update::finish();
     let mut app: Option<App> = None;
     // The tray and hotkeys are made on the first tick, when the OS event loop already runs.
     platform::run_loop(move || match app.as_mut() {
@@ -107,6 +113,14 @@ struct App {
     silence: Silence,
     /// Samples already given to `silence`.
     silence_len: usize,
+    update: Update,
+    /// The last update check, in Unix milliseconds (0: none yet).
+    checked_at: u64,
+    next_check: Instant,
+    check_rx: Option<Receiver<Result<update::Check, String>>>,
+    download: Option<update::Download>,
+    /// A finished download, installed when nothing runs.
+    downloaded: Option<PathBuf>,
 }
 
 impl App {
@@ -149,6 +163,12 @@ impl App {
             live_at: Instant::now(),
             silence: Silence::default(),
             silence_len: 0,
+            update: Update::Idle,
+            checked_at: 0,
+            next_check: Instant::now() + FIRST_CHECK,
+            check_rx: None,
+            download: None,
+            downloaded: None,
         };
         // The panel shows at start, so the user sees that the app runs and which key to press.
         match app.hotkeys.register(app.hotkey) {
@@ -240,8 +260,12 @@ impl App {
             }
         }
         self.sync_cancel_hotkey();
+        if !self.update_tick() {
+            return false;
+        }
         if self.dirty {
             self.dirty = false;
+            let update = self.update.to_json(update::VERSION, self.checked_at);
             let state = State {
                 status: &self.status,
                 error: self.error,
@@ -250,6 +274,7 @@ impl App {
                 busy: self.flow.busy(),
                 recording_hotkey: &self.recording_hotkey,
                 settings: &self.settings,
+                update: &update,
             };
             self.panel.render(&state.to_json());
         }
@@ -275,7 +300,136 @@ impl App {
             Command::Set(key, value) => self.set(&key, &value),
             Command::Ready => self.dirty = true,
             Command::Drag => {}
+            Command::UpdateCheck => self.start_check(),
+            Command::UpdateNow => self.start_download(),
+            Command::UpdateCancel => {
+                if let Some(download) = self.download.take() {
+                    download.cancel();
+                }
+                self.set_update(Update::Idle);
+            }
+            Command::UpdatePage => {
+                let tag = self.update.tag();
+                let url = match tag.is_empty() {
+                    true => format!(
+                        "https://github.com/{}/releases",
+                        tinydict_core::update::REPO
+                    ),
+                    false => release_page(tag),
+                };
+                if let Err(e) = update::open_page(&url) {
+                    self.error(&e);
+                }
+            }
         }
+    }
+
+    fn set_update(&mut self, update: Update) {
+        self.update = update;
+        self.dirty = true;
+    }
+
+    /// Asks GitHub for the newest version on a thread; `update_tick` gets the answer.
+    fn start_check(&mut self) {
+        if self.check_rx.is_some() || self.download.is_some() || self.downloaded.is_some() {
+            return;
+        }
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(update::check());
+        });
+        self.check_rx = Some(rx);
+        self.set_update(Update::Checking);
+    }
+
+    fn start_download(&mut self) {
+        let Update::Available(tag) = &self.update else {
+            return;
+        };
+        if self.download.is_some() || self.downloaded.is_some() {
+            return;
+        }
+        let tag = tag.clone();
+        match update::download(&tag) {
+            Ok(download) => {
+                self.download = Some(download);
+                self.set_update(Update::Downloading { tag, bytes: 0 });
+            }
+            Err(e) => self.set_update(Update::Failed(e)),
+        }
+    }
+
+    /// Runs the update steps that are due. Returns `false` when the new version runs and
+    /// this one must quit.
+    fn update_tick(&mut self) -> bool {
+        let idle = !self.flow.recording() && !self.flow.busy();
+        if self.settings.auto_update && Instant::now() >= self.next_check {
+            self.next_check = Instant::now() + CHECK_EVERY;
+            self.start_check();
+        }
+        let answer = self.check_rx.as_ref().and_then(|rx| rx.try_recv().ok());
+        if let Some(result) = answer {
+            self.check_rx = None;
+            self.checked_at = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64);
+            self.set_update(match result {
+                Ok(update::Check::Latest) => Update::Latest,
+                Ok(update::Check::Available(tag)) => Update::Available(tag),
+                Ok(update::Check::NeedsZip(tag)) => Update::NeedsZip(tag),
+                Err(e) => {
+                    log(&format!("update check failed: {e}"));
+                    Update::Failed(e)
+                }
+            });
+        }
+        // Automatic updates download and install only while nothing runs.
+        if self.settings.auto_update && idle && matches!(self.update, Update::Available(_)) {
+            self.start_download();
+        }
+        if let Some(download) = self.download.as_mut() {
+            match download.child.try_wait() {
+                Ok(None) => {
+                    let bytes = download.bytes();
+                    let tag = download.tag.clone();
+                    if self.update
+                        != (Update::Downloading {
+                            tag: tag.clone(),
+                            bytes,
+                        })
+                    {
+                        self.set_update(Update::Downloading { tag, bytes });
+                    }
+                }
+                Ok(Some(status)) if status.success() => {
+                    if let Some(download) = self.download.take() {
+                        self.downloaded = Some(download.path);
+                        self.set_update(Update::Installing(download.tag));
+                    }
+                }
+                done => {
+                    if let Some(download) = self.download.take() {
+                        let _ = std::fs::remove_file(&download.path);
+                    }
+                    let e = format!("the download failed ({done:?}); try again later");
+                    log(&e);
+                    self.set_update(Update::Failed(e));
+                }
+            }
+        }
+        if idle && let Some(new) = self.downloaded.take() {
+            match update::install(&new) {
+                Ok(()) => {
+                    log(&format!("updated to {}", self.update.tag()));
+                    return false;
+                }
+                Err(e) => {
+                    log(&format!("update failed: {e}"));
+                    self.set_update(Update::Failed(e));
+                }
+            }
+        }
+        true
     }
 
     /// Changes one setting from the panel or the menu, then saves.

@@ -18,6 +18,10 @@ foreach ($f in 'fa.tzf', 'en-ru-uk.tzf', 'silero_vad.onnx', 'tinylid.bin') {
     Copy-Item (Join-Path $root "target\tinyasr-test-data\models\$f") (Join-Path $stage 'models')
 }
 
+# The program file alone, for the self-update (only the exe changes in most releases).
+Write-Host '== copy tinydict-windows-x64.exe'
+Copy-Item (Join-Path $root 'target\ci\tinydict.exe') (Join-Path $root 'tinydict-windows-x64.exe')
+
 Write-Host "== zip $zip"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, 'Optimal', $false)

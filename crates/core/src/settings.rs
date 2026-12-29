@@ -174,6 +174,8 @@ pub struct Settings {
     pub buttons: Buttons,
     /// tinyasr beam width, one of BEAM_CHOICES.
     pub beam: usize,
+    /// Check for a new version once a day and install it when nothing runs.
+    pub auto_update: bool,
 }
 
 impl Default for Settings {
@@ -192,6 +194,7 @@ impl Default for Settings {
             hide_panel: false,
             buttons: Buttons::default(),
             beam: tinyasr::DEFAULT_BEAM,
+            auto_update: true,
         }
     }
 }
@@ -217,7 +220,7 @@ impl Settings {
     /// `after_stop=paste|copy|show`, `keep_clipboard=true|false`,
     /// `press_after_paste=true|false`, `press_keys=<keys>` (see `vks_from_keys`),
     /// `hide_panel=true|false`, `buttons=<comma list of record,copy,paste,settings>`,
-    /// `beam=<one of BEAM_CHOICES>`.
+    /// `beam=<one of BEAM_CHOICES>`, `auto_update=true|false`.
     /// Returns false (and changes nothing) for an unknown key or a bad value.
     pub fn apply(&mut self, key: &str, value: &str) -> bool {
         self.try_apply(key, value).is_some()
@@ -245,6 +248,7 @@ impl Settings {
             ("keep_clipboard", v) => self.keep_clipboard = bool_value(v)?,
             ("press_after_paste", v) => self.press_after_paste = bool_value(v)?,
             ("hide_panel", v) => self.hide_panel = bool_value(v)?,
+            ("auto_update", v) => self.auto_update = bool_value(v)?,
             ("press_keys", v) if valid_hotkey(v) && vks_from_keys(v).is_some() => {
                 self.press_keys = v.to_string()
             }
@@ -303,6 +307,7 @@ impl Settings {
             ("hide_panel", self.hide_panel.to_string()),
             ("buttons", self.buttons.to_text()),
             ("beam", self.beam.to_string()),
+            ("auto_update", self.auto_update.to_string()),
         ]
     }
 
@@ -415,6 +420,7 @@ mod tests {
             press_after_paste: true,
             press_keys: "Ctrl+Shift+Enter".to_string(),
             hide_panel: true,
+            auto_update: false,
             buttons: Buttons {
                 record: true,
                 copy: false,
@@ -436,6 +442,7 @@ mod tests {
             press_after_paste: false,
             press_keys: "Tab".to_string(),
             hide_panel: false,
+            auto_update: true,
             buttons: Buttons {
                 record: false,
                 copy: false,
@@ -637,6 +644,7 @@ mod tests {
         assert!(s.apply("press_keys", "Ctrl+Enter"));
         assert!(s.apply("hide_panel", "true"));
         assert!(s.apply("beam", "2"));
+        assert!(s.apply("auto_update", "false"));
         let good = s.clone();
         assert_eq!(s.buttons.to_text(), "record,copy");
         // An old file with the removed Paste button still loads.
@@ -669,6 +677,8 @@ mod tests {
             ("keep_clipboard", "yes"),
             ("press_after_paste", "1"),
             ("hide_panel", ""),
+            ("auto_update", "no"),
+            ("auto_update", "TRUE"),
             ("press_keys", ""),
             ("press_keys", "Enter+Ctrl"),
             ("press_keys", "Ctrl+Ctrl+A"),

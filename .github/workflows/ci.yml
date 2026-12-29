@@ -109,6 +109,18 @@ jobs:
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v7
+      # The release job publishes this build as the next version. The app shows it and
+      # compares it with the newest release to update itself. Other branches build "dev".
+      - name: next version
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(bash tools/next-version.sh)
+          echo "== version $v"
+          echo "TINYDICT_VERSION=$v" >> "$GITHUB_ENV"
+          echo "$v" > version.txt
       - run: cargo build -p tinydict --profile ci
       # The same model caches as the accept job, restore only, so those caches stay small.
       # The script downloads what is missing.
@@ -145,7 +157,12 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: TinyDict-windows-x64
-          path: TinyDict-windows-x64.zip
+          # The program file and models.sha256 alone are for the self-update.
+          path: |
+            TinyDict-windows-x64.zip
+            tinydict-windows-x64.exe
+            models.sha256
+            version.txt
           retention-days: 3
           compression-level: 0
           if-no-files-found: error
@@ -167,16 +184,10 @@ jobs:
         run: |
           # gh instead of actions/download-artifact@v8: that action prints a Node Buffer() deprecation warning.
           gh run download "$GITHUB_RUN_ID" --name TinyDict-windows-x64
-          last=$(gh api "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref' \
-            | sed 's|^refs/tags/v||' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1) || true  # no tag yet: grep finds nothing
-          if [ -z "$last" ]; then
-            tag=v1.0.1
-          else
-            IFS=. read -r major minor patch <<< "$last"
-            tag="v$major.$minor.$((patch + 1))"
-          fi
-          echo "== last: ${last:-none}, new: $tag"
+          # The app job built this version in (tools/next-version.sh).
+          tag="v$(cat version.txt)"
+          echo "== new: $tag"
           # gh uploads the assets to a draft first and makes the tag only when all is done,
           # so a failed upload leaves no tag behind.
-          gh release create "$tag" TinyDict-windows-x64.zip \
+          gh release create "$tag" TinyDict-windows-x64.zip tinydict-windows-x64.exe models.sha256 \
             --target "$GITHUB_SHA" --title "$tag" --generate-notes

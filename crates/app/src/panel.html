@@ -101,6 +101,19 @@
   .seg button { background: transparent; color: var(--muted); padding: 3px 12px; border-radius: 6px; }
   .seg button.on { background: var(--hover); color: var(--fg); }
   .say b { color: var(--fg); font-weight: 600; }
+  .ver { font-weight: 600; }
+  .ok { color: var(--ok) !important; }
+  .bad { color: var(--red) !important; }
+  a { color: var(--accent); text-decoration: none; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; }
+  button.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+  /* The download size is not known before it ends, so the bar only moves. */
+  .bar { height: 6px; width: 120px; background: var(--line); border-radius: 3px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 40%; background: var(--accent); animation: slide 1.2s linear infinite; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+  .notice { display: flex; align-items: center; gap: 10px; background: var(--field); border-radius: 8px; padding: 4px 6px 4px 10px; margin-bottom: 8px; font-size: 12.5px; }
+  .notice span { flex: 1; }
+  .notice button { padding: 3px 10px; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -119,6 +132,7 @@
 </header>
 
 <main id="main">
+  <div class="notice" id="upNotice" hidden><span id="upNoticeText"></span><button id="upNoticeBtn"></button></div>
   <div id="text" data-empty=""></div>
   <footer>
     <button id="record"><svg id="recIcon" viewBox="0 0 24 24"></svg><span id="recLabel">Listen</span></button>
@@ -145,6 +159,14 @@
       <div class="row"><label for="autostart">Start at login<small>Run tinydict when you sign in to Windows.</small></label>
         <input type="checkbox" class="switch" id="autostart"></div>
     </div>
+    <h3>Updates</h3>
+    <div class="group">
+      <div class="row"><span><span class="ver" id="upTitle"></span><small id="upInfo"></small></span>
+        <span class="right"><span class="bar" id="upBar" hidden><i></i></span><a id="upNotes" hidden>What is new</a><button id="upBtn"></button></span></div>
+      <div class="row"><label for="auto_update">Update automatically<small>Check once a day. Install only when you are not dictating.</small></label>
+        <input type="checkbox" class="switch" id="auto_update" data-flag="auto_update"></div>
+    </div>
+    <div class="foot">Updates keep your settings: they are stored apart from the app.</div>
   </div>
   <div class="pane" id="recording" hidden>
     <h3>Recording</h3>
@@ -252,6 +274,37 @@
     document.querySelector("[data-hotkey=press_keys]").classList.toggle("off", !press);
   }
 
+  // The Updates rows and the line above the text. `u` is update::Update::to_json.
+  let upAction = "";
+  function renderUpdate(u) {
+    const v = u.tag.replace(/^v/, "");
+    const mine = u.version === "dev" ? "Development build (no updates)" : "Version " + u.version;
+    const when = u.checkedAt ? "Last checked: " + new Date(u.checkedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "Not checked yet.";
+    const [title, info, label, action] = {
+      idle: [mine, when, "Check for updates", "update-check"],
+      checking: [mine, "Checking for updates...", "Checking...", ""],
+      latest: [mine, "\u2713 You have the latest version.", "Check for updates", "update-check"],
+      available: ["Version " + v + " is available", "You have " + u.version + ".", "Update now", "update-now"],
+      downloading: ["Downloading " + v + "...", u.detail + " MB", "Cancel", "update-cancel"],
+      installing: ["Installing " + v + "...", "tinydict closes and opens again in a moment.", "Restarting...", ""],
+      "needs-zip": ["Version " + v + " is available", "It has new speech models: download the full zip from the release page.", "Open the page", "update-page"],
+      failed: [mine, u.detail, "Try again", "update-check"],
+    }[u.state];
+    upAction = action;
+    $("upTitle").textContent = title;
+    $("upInfo").textContent = info;
+    $("upInfo").className = u.state === "latest" ? "ok" : u.state === "failed" ? "bad" : "";
+    $("upBtn").textContent = label;
+    $("upBtn").disabled = !action;
+    $("upBtn").className = u.state === "available" ? "primary" : "";
+    $("upBar").hidden = u.state !== "downloading";
+    $("upNotes").hidden = u.state !== "available";
+    const notice = u.state === "available" || u.state === "needs-zip";
+    $("upNotice").hidden = !notice;
+    $("upNoticeText").textContent = notice ? "Version " + v + " is available." : "";
+    $("upNoticeBtn").textContent = u.state === "available" ? "Update now" : "Download";
+  }
+
   function showPane(name) {
     for (const b of $("nav").children) b.classList.toggle("on", b.dataset.pane === name);
     for (const p of document.querySelectorAll(".pane")) p.hidden = p.id !== name;
@@ -303,6 +356,8 @@
     options($("beam"), s.beamChoices, beamLabel, set.beam);
     for (const box of $("buttons").querySelectorAll("input")) box.checked = shown.includes(box.value);
     $("autostart").checked = set.autostart === "true";
+    $("auto_update").checked = set.auto_update === "true";
+    renderUpdate(s.update);
     for (const b of document.querySelectorAll("[data-hotkey]")) {
       const waiting = s.recordingHotkey === b.dataset.hotkey;
       b.classList.toggle("wait", waiting);
@@ -333,6 +388,8 @@
     setTimeout(() => { $("copyLabel").textContent = "Copy"; }, 1200);
   };
   $("cancel").onclick = () => send("cancel");
+  $("upBtn").onclick = $("upNoticeBtn").onclick = () => { if (upAction) send(upAction); };
+  $("upNotes").onclick = () => send("update-page");
   $("close").onclick = () => send("close");
   $("gear").onclick = () => setView(true);
   $("back").onclick = () => setView(false);
